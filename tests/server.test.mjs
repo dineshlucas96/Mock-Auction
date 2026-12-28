@@ -34,8 +34,9 @@ test('a lost connection keeps the seat, the team and the host waits for nobody',
   await post({ do: 'start', ...a }); await until(() => B2.g?.log.length > 3); B2.stop(); await until(() => A.g.log.length > 60); const B3 = await phone(b); await until(() => B3.g); assert.equal(B3.lobby.seats[1].team, team); assert.ok(B3.lobby.seats[1].on);
   await Promise.all([A.done, B3.done]); assert.deepEqual(A.g.teams, B3.g.teams); assert.ok((await post({ do: 'here', ...b })).on); A.stop(); B3.stop();
 });
+// Small batches: hundreds of connections at one instant make the test client itself time out. Up to 500 requests, because the count resets every 10 seconds.
 test('visitors behind a proxy each have their own request limit', async () => {
-  const hit = ip => fetch(at + '/api', { method: 'POST', body: '{"do":"x"}', headers: { 'x-forwarded-for': '9.9.9.9, ' + ip } }).then(r => r.status); const a = await Promise.all(Array.from({ length: 230 }, () => hit('1.2.3.4'))); assert.ok(a.includes(429)); assert.equal(await hit('5.6.7.8'), 400);
+  const hit = ip => fetch(at + '/api', { method: 'POST', body: '{"do":"x"}', headers: { 'x-forwarded-for': '9.9.9.9, ' + ip } }).then(r => r.status); let limited = false; for (let i = 0; i < 25 && !limited; i++) limited = (await Promise.all(Array.from({ length: 20 }, () => hit('1.2.3.4')))).includes(429); assert.ok(limited); assert.equal(await hit('5.6.7.8'), 400);
 });
 test('files outside public stay private, stats count', async () => {
   assert.equal((await fetch(at + '/..%2fserver.mjs')).status, 404); assert.equal((await fetch(at + '/..%5cserver.mjs')).status, 404);
