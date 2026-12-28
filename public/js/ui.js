@@ -1,0 +1,44 @@
+// Small helpers shared by every screen: templates, storage, sheet, toast, routing.
+import D from './data.js'; import PHOTOS from './photos.js'; import { hash, money, ROLE } from './core.js';
+export const $ = s => document.querySelector(s);
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export const T = Object.fromEntries(D.teams.map(t => [t.code, t]));
+export const CODES = D.teams.map(t => t.code);
+// Settings (team, theme, name, sound, speed) stay on the device. A game lives only in this tab: it survives a refresh, not leaving.
+const GAME = /^(game\.|flow\.|season$|career$|last$)/, box = k => GAME.test(k) ? sessionStorage : localStorage;
+export const store = { get(k, d = null) { try { return JSON.parse(box(k).getItem('pu.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { box(k).setItem('pu.' + k, JSON.stringify(v)); } catch { /* private mode or full: the game still runs */ } }, del(k) { try { box(k).removeItem('pu.' + k); } catch { /* private mode */ } } };
+export const forgetGame = () => ['game.mini', 'game.mega', 'flow.mini', 'flow.mega', 'season', 'career', 'last'].forEach(k => store.del(k));
+try { Object.keys(localStorage).filter(k => k.startsWith('pu.') && GAME.test(k.slice(3))).forEach(k => localStorage.removeItem(k)); } catch { /* saves from older versions */ }
+export const views = {}, acts = {};
+export const on = o => Object.assign(acts, o);
+let tt; export function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2800); }
+export function sheet(title, html) { const d = $('#sheet'); d.innerHTML = `<button class="btn sm x" data-do="shut">Close</button><h2 id="sheet-title">${esc(title)}</h2>${html}`; if (!d.open) d.showModal(); d.scrollTop = 0; }
+export const shut = () => { if ($('#sheet').open) $('#sheet').close(); };
+export const view = () => (location.hash.slice(1).split('/')[0]) || 'home';
+export const go = v => { if (view() === v) render(); else location.hash = v; };
+let shown = '';
+export function render() {
+  const v = views[view()] ? view() : 'home', el = document.activeElement?.id, scroll = scrollY;
+  if (shown && shown !== v) views[shown].leave?.();
+  document.body.dataset.view = v; $('#main').innerHTML = views[v].html(); views[v].after?.();
+  document.querySelectorAll('#nav a').forEach(a => a.hash === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  if (shown === v) { if (el) document.getElementById(el)?.focus({ preventScroll: true }); scrollTo(0, scroll); } else scrollTo(0, 0);
+  if (shown !== v) { const m = $('#main'); m.classList.remove('enter'); requestAnimationFrame(() => m.classList.add('enter')); }
+  shown = v; dispatchEvent(new Event('rendered'));
+}
+export const paddle = (c, cls = '', tag = 'span', attr = '', sub = '') => `<${tag} class="pad ${cls}" style="--pc:${T[c].color};--pi:${T[c].ink}" ${attr}><b>${c}</b>${sub}</${tag}>`;
+export const colors = c => `--t:${T[c].color};--ti:${T[c].ink};--code:'${c}'`;
+export const kind = p => p.role === 'BOWL' ? (p.bowl === 'spin' ? 'Spinner' : 'Fast bowler') : ROLE[p.role];
+export const tags = p => `<span class="tag">${kind(p)}</span> <span class="tag ${p.os ? 'os' : ''}">${esc(p.country)}</span> ${p.capped ? '' : '<span class="tag">Uncapped</span>'}`;
+// A photo where one exists, otherwise a cheerful emoji character in the colours of his team. It is not a likeness: the head is picked from his name.
+export const photo = p => PHOTOS[p.name] && `players/${PHOTOS[p.name].f}`;
+export const credits = PHOTOS;
+export function face(p, cls = '', code = p.prev) {
+  const src = photo(p); if (src) return `<img class="face ${cls}" src="${src}" alt="" width="360" height="440" loading="${cls ? 'eager' : 'lazy'}" decoding="async">`;
+  const heads = p.age && p.age < 22 ? [0, 2, 3, 5] : [0, 1, 2, 3, 4, 5], n = heads[Math.floor(hash(p.name, 'head') * heads.length)];   // no beards on teenagers
+  return `<img class="face emoji ${cls}" src="emoji/${T[code] ? code : 'NONE'}-${n}.webp" alt="" width="360" height="440" loading="${cls ? 'eager' : 'lazy'}" decoding="async">`;
+}
+export const facts = a => `<div class="facts">${a.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
+export const bars = (rows, max) => rows.map(([c, v, label, attr = '']) => `<${attr ? 'button' : 'div'} class="bar" ${attr}><b>${c}</b><span><i style="--c:${T[c].color};width:${Math.max(1, v / max * 100)}%"></i></span><span class="num">${label}</span></${attr ? 'button' : 'div'}>`).join('');
+const order = { WK: 0, BAT: 1, AR: 2, BOWL: 3 };
+export const squadList = (squad, code, extra = () => '') => `<ul class="list">${squad.slice().sort((a, b) => order[a.role] - order[b.role] || b.fee - a.fee).map(p => `<li>${face(p, '', code)}<span class="grow"><button class="link" data-do="player" data-id="${p.id}">${esc(p.name)}</button><br><small class="soft">${kind(p)}${p.os ? ', ' + esc(p.country) : ''}${p.how === 'rtm' ? ', right to match' : p.how === 'bought' ? ', bought' : p.how === 'kept' ? ', kept' : p.moved || p.how === 'traded' ? ', traded in' : ''}</small></span>${extra(p)}<b class="num">${money(p.fee)}</b></li>`).join('')}</ul>`;

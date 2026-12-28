@@ -1,0 +1,68 @@
+// Friend rooms and online games. The server keeps the clock and the order of bids; each device replays them.
+import D from './data.js'; import * as C from './core.js'; import { Game } from './engine.js';
+import { $, CODES, T, esc, go, on, paddle, render, sheet, shut, store, forgetGame, toast, view, views } from './ui.js';
+import { S, after, repaintClock, stopLive } from './auction.js';
+const post = async b => { let r; try { r = await fetch('api', { method: 'POST', body: JSON.stringify(b) }); } catch { throw Object.assign(new Error('The server cannot be reached'), { net: true }); } const j = await r.json().catch(() => ({ error: 'Rooms need the game server' })); if (!r.ok) throw new Error(j.error); return j; };
+export const R = { lobby: null, me: null, keep: null, base() { const w = C.firstWorld(D); if (this.lobby?.mode === 'mega') w.year = 2028; return w; }, send: b => post({ ...R.me, ...b }) };
+let es, end = 0, heard = 0, trying = null;
+const KEY = 'pu.room', remember = me => { sessionStorage.setItem(KEY, JSON.stringify(me)); try { localStorage.setItem(KEY, JSON.stringify(me)); } catch { /* private mode: a refresh still works */ } };
+const kept = box => { try { return JSON.parse(box.getItem(KEY)); } catch { return null; } };
+// Opens the stream for my seat. Called for a new room, after a refresh, and whenever the connection was lost: the seat stays mine.
+function connect(me) {
+  clearTimeout(trying); es?.close(); R.me = me; remember(me); const mine = es = new EventSource(`api/stream?${new URLSearchParams(me)}`); heard = Date.now();
+  let L = S.live?.kind === 'room' && S.live.code === me.code ? S.live : null, first = !L; const on = (t, f) => mine.addEventListener(t, e => { if (es !== mine) return; heard = Date.now(); f(JSON.parse(e.data)); });
+  on('beat', () => {});
+  on('lobby', d => {
+    const was = R.lobby?.phase; R.lobby = d; end = d.ms != null ? Date.now() + d.ms : 0; if (L) L.host = d.seats.find(s => s.id === d.me)?.host;
+    if (d.phase === 'keep' && was !== 'keep') return go('mega'); if (d.phase === 'lobby' && !was && !['lobby', 'trade'].includes(view())) return go('lobby'); if (['lobby', 'trade', 'mega'].includes(view())) render();
+  });
+  on('game', d => {
+    const seat = R.lobby?.seats.find(s => s.id === R.lobby.me); if (!seat) return; if (S.live && S.live !== L) stopLive();
+    const g = new Game(d.cfg, d.log), base = { kind: 'room', code: me.code, g, me: seat.team, stars: new Set(R.lobby.stars), host: seat.host };
+    if (L) Object.assign(L, base); else L = { ...base, clock: { end: 0, ms: 0 }, counted: g.phase === 'done', send: a => R.send({ do: 'play', a }).catch(x => toast(x.message)), sync() { R.send({ do: 'stars', ids: [...this.stars] }).catch(x => toast(x.message)); }, startRound: () => R.send({ do: 'round' }).catch(x => toast(x.message)), close: () => leave(true) };
+    S.live = L; const stay = ['auction', 'players', 'squad', 'teams', 'season'].includes(view()); if (first && !stay) go('auction'); else render(); first = false;
+  });
+  on('a', d => { if (!L || d.n <= L.g.log.length) return; if (d.n !== L.g.log.length + 1) return connect(me); L.g.apply(d.a); after(L, d.a); });
+  on('clock', d => { if (L) { L.clock = { ms: d.total || d.ms, bars: d.bars, end: Date.now() + d.ms }; repaintClock(); } });
+  mine.onerror = () => { if (es === mine && mine.readyState === EventSource.CLOSED) trying = setTimeout(back, 600); };
+}
+// Come back to my seat. Only the server can say that the room is gone; a bad connection just means trying again.
+async function back() {
+  const me = R.me; if (!me) return; clearTimeout(trying);
+  try { await post({ ...me, do: 'here' }); if (R.me === me) connect(me); }
+  catch (x) { if (R.me !== me) return; if (x.net) { trying = setTimeout(back, 2500); return; } const done = S.live?.g.phase === 'done'; forget(); if (!done) { if (S.live?.kind === 'room') S.live = null; toast('That room has closed'); go('home'); } }
+}
+const check = () => { if (R.me && !document.hidden && (es?.readyState !== EventSource.OPEN || Date.now() - heard > 20000)) back(); };
+addEventListener('solo', () => { if (R.me && S.live?.kind !== 'room') leave(true); });   // a solo game gives up a seat in a waiting room
+document.addEventListener('visibilitychange', check); addEventListener('online', check); addEventListener('focus', check); setInterval(check, 10000);
+function forget() { clearTimeout(trying); es?.close(); es = null; const me = R.me; R.lobby = null; R.keep = null; R.me = null; sessionStorage.removeItem(KEY); try { if (!me || kept(localStorage)?.key === me.key) localStorage.removeItem(KEY); } catch { /* private mode */ } }
+function leave(tell) { if (tell && R.me) post({ ...R.me, do: 'leave' }).catch(() => {}); forget(); }
+R.tickWait = () => { const e = $('#wait'); if (e && end) e.textContent = `Starts in ${Math.max(0, Math.ceil((end - Date.now()) / 1000))} seconds`; }; setInterval(R.tickWait, 500);
+const link = () => `${location.origin}${location.pathname}?room=${R.lobby.code}`;
+views.lobby = {
+  html() {
+    const l = R.lobby; if (!l) return '<div class="card"><h2>You are not in a room</h2><a class="btn" href="#home">Home</a></div>';
+    const me = l.seats.find(s => s.id === l.me), by = Object.fromEntries(l.seats.map(s => [s.team, s]));
+    return `<div class="stack"><p class="soft">${l.mode === 'mega' ? 'Mega' : 'Mini'} Auction, ${l.pub ? 'online' : 'friends room'}</p>${l.pub ? `<h1>Filling the hall</h1><p><b id="wait"></b>. Computer teams take the empty places.</p>` : `<h1>Room ${esc(l.code)}</h1><p>Share the code or the link. Two to ten people can play, and the computer runs the other teams.</p><div class="row"><button class="btn" data-do="copylink">Copy invite link</button><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Join my mock auction, room ' + l.code + ': ' + link())}">WhatsApp</a></div>`}
+    <div class="row start">${me.host ? `<button class="btn go big" id="roomstart" data-do="roomstart" ${l.idle && l.seats.length < 2 ? 'disabled' : ''}>Start the auction</button>` : `<b>${esc(l.seats.find(s => s.host)?.name || 'The host')} is the host and starts the auction.</b>`}${me.host && !l.pub && l.mode === 'mega' ? `<button class="btn ${l.idle ? 'on' : ''}" data-do="roomidle" aria-pressed="${l.idle}">Empty teams sit out</button>` : ''}${l.pub ? '' : `<button class="btn" data-do="roomtrade">Trade window${l.offers.some(o => o.b === me.team) ? ' (offer waiting)' : ''}</button>`}<button class="btn" data-do="leave">Leave</button></div>${me.host ? `<p class="soft">You are the host. ${l.seats.length === 1 ? 'Nobody else is here yet: wait for them, or start now against the computer.' : `${l.seats.length} players are in. Computer teams take the empty places${l.idle ? ', unless they sit out' : ''}.`}</p>` : ''}
+    <section class="card"><h2>Pick a team</h2><div class="rack">${CODES.map(c => `<div style="text-align:center">${paddle(c, by[c] && by[c] !== me ? 'out' : '', 'button', `id="rt-${c}" data-do="roomteam" data-c="${c}" aria-pressed="${by[c] === me}" aria-label="${T[c].name}" ${by[c] ? 'disabled' : ''}`)}<small>${by[c] ? esc(by[c].name) + (by[c].host ? ', host' : '') + (by[c].on ? '' : ' (away)') : l.idle ? 'Sits out' : 'Computer'}</small></div>`).join('')}</div></section></div>`;
+  }, after() { R.tickWait(); }
+};
+const nameBox = `<label>Your name<br><input type="text" id="pname" maxlength="18" autocomplete="nickname"></label>`;
+const enter = async b => { const name = $('#pname').value.trim(); if (!name) return toast('Type your name first'); store.set('name', name); const r = await post({ ...b, name }); shut(); stopLive(); forgetGame(); forget(); connect(r); go('lobby'); };
+const pick = (d, m, t) => `<button class="btn ${m === 'mini' ? 'go' : ''}" data-do="${d}" data-mode="${m}">${t}</button>`;
+const box = (t, h) => { sheet(t, `<div class="stack">${h}</div>`); $('#pname').value = store.get('name', ''); };
+on({
+  friends: () => box('Play with friends', `${nameBox}<div><h3>Open a room</h3><div class="row">${pick('mkroom', 'mini', 'Mini Auction')}${pick('mkroom', 'mega', 'Mega Auction')}</div></div><div><h3>Join a room</h3><div class="row"><input type="text" id="code" maxlength="5" placeholder="Room code" aria-label="Room code" style="text-transform:uppercase;width:150px"><button class="btn" data-do="joinroom">Join</button></div></div>`),
+  online: () => box('Play online', `<p>You get a random team and can change it while the hall fills. A Mini Auction starts in 30 seconds. A Mega Auction holds five people and starts within two minutes.</p>${nameBox}<div class="row">${pick('quick', 'mini', 'Mini Auction')}${pick('quick', 'mega', 'Mega Auction')}</div>`),
+  mkroom: e => enter({ do: 'create', mode: e.dataset.mode }), quick: e => enter({ do: 'quick', mode: e.dataset.mode }), joinroom: () => enter({ do: 'join', code: $('#code').value }),
+  roomteam: e => R.send({ do: 'team', team: e.dataset.c }), roomstart: e => { e.disabled = true; return R.send({ do: 'start' }).catch(x => { e.disabled = false; throw x; }); }, roomidle: () => R.send({ do: 'idle', on: !R.lobby.idle }),
+  roomtrade: () => import('./market.js').then(m => m.openTrade('room')), leave: () => { shut(); if (S.live?.kind === 'room') S.live = null; else stopLive(); forgetGame(); leave(true); go('home'); },
+  copylink: () => navigator.clipboard.writeText(link()).then(() => toast('Link copied'), () => sheet('Invite link', `<p>${esc(link())}</p>`))
+});
+export async function checkInvite() {
+  const c = new URLSearchParams(location.search).get('room')?.toUpperCase(), here = kept(sessionStorage), before = kept(localStorage); if (c) history.replaceState(null, '', location.pathname + location.hash);
+  if (here && (!c || here.code === c)) return connect(here);                     // a refresh
+  if (before && !S.live && (!c || before.code === c)) try { const r = await post({ ...before, do: 'here' }); if (!r.on || c) return connect(before); } catch (x) { if (!x.net) localStorage.removeItem(KEY); }   // the page was closed and opened again; another open tab keeps its seat
+  if (c) box('Join the room', `${nameBox}<div class="row"><input type="text" id="code" maxlength="5" aria-label="Room code" value="${esc(c.slice(0, 5))}" style="width:130px"><button class="btn go" data-do="joinroom">Join</button></div>`);
+}

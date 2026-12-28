@@ -1,0 +1,120 @@
+// Runs a Game: computer teams, the clock, fast-forward. Used in the browser (solo) and on the server (rooms).
+import { GUIDE, RULES, UNCAPPED, blocked, clamp, gauss, hash, maxBid, need, shape, shuffle, step, sum, worth } from './core.js';
+
+export class Minds {                                         // what each computer team will pay; never sent to other players
+  constructor(game, seed) {
+    this.g = game; this.seed = seed; this.v = {};
+    for (const p of game.cfg.lots) {
+      const luck = hash(seed, p.id, 'luck'), young = !p.capped && (p.age || 25) <= 24;
+      this.v[p.id] = Math.pow(worth(p), 1.12) * Math.exp(.42 * gauss(seed, p.id, 'mood')) * (luck > .94 ? (young ? 7 : 1.9) : 1);
+    }
+    const act = game.active.map(c => game.teams[c]), slots = sum(act, t => Math.max(2, 22 - t.squad.length));
+    const tops = Object.values(this.v).sort((a, b) => b - a).slice(0, slots);
+    this.k = clamp(sum(act, t => t.purse) * .95 / sum(tops), .3, 6);
+  }
+  limit(code, p, late = this.g.round !== 'main') {
+    const g = this.g, t = g.teams[code], short = GUIDE[need(p)] - shape(t.squad)[need(p)], to18 = RULES.minSquad - t.squad.length;
+    if (blocked(t, p, p.base)) return 0;
+    let v = this.k * this.v[p.id] * (short > 0 ? 1 + .07 * short : short > -2 ? .7 : .35) * Math.exp(.24 * gauss(this.seed, code, p.id));
+    const left = Math.max(1, 22 - t.squad.length), places = 24 - t.squad.length - 1, keep = { main: 60, fast: 45, uncapped: 40, final: 0 }[late && g.round === 'main' ? 'fast' : g.round];
+    const spare = Math.max(Math.min(maxBid(t), to18 > 0 ? p.base : 0), Math.min(maxBid(t), t.purse - keep * Math.max(0, places)));   // money put aside for the rounds still to come
+    if (late || g.pos > 70) v *= 1 + clamp(spare / (left * 350), 0, 1.6);
+    v = Math.min(v, 3500, spare * (left <= 2 ? 1 : left <= 5 ? .7 : .45));
+    if (to18 > 0 && v < p.base && p.base <= 75 && (g.round === 'final' || hash(this.seed, code, p.id, 'fill') < .25)) v = p.base + 5;
+    // Teams keep about three places for the later rounds, unless a real star comes up. Later on they take a chance on more players.
+    if (!late && t.squad.length >= RULES.maxSquad - 3 && v < 450) return 0;
+    if (late && hash(this.seed, code, p.id, 'late', g.round) < (t.squad.length < 22 ? .13 : .06)) v = Math.max(v, p.base * (1.15 + 2.2 * hash(this.seed, code, p.id, 'how')));
+    if (to18 <= 0 && v < p.base * 1.1) return 0;
+    return Math.min(v, spare);
+  }
+  bidder(skip) {
+    const g = this.g, amount = g.nextBid, can = g.active.filter(c => !skip.includes(c) && !g.whyNot(c) && this.limit(c, g.player) >= amount);
+    return can.length ? can[Math.floor(hash(this.seed, g.log.length, 'who') * can.length)] : null;
+  }
+  stars(skip) {                                              // the players each computer team has starred among those not called yet
+    const g = this.g, out = new Set();
+    for (const c of g.active) if (!skip.includes(c)) {
+      const n = g.teams[c].squad.length >= RULES.maxSquad ? 0 : clamp(Math.round((25 - g.teams[c].squad.length) * 1.2), 3, 16);
+      g.rest.map(id => [id, this.limit(c, g.byId[id], true)]).filter(([id, v]) => v >= g.byId[id].base).sort((a, b) => b[1] - a[1]).slice(0, n).forEach(([id]) => out.add(id));
+    }
+    return out;
+  }
+  fillers(skip) {                                            // cheap players for computer teams that are still short of a full side
+    const g = this.g, out = new Set(), pool = g.rest.map(id => g.byId[id]).filter(p => !p.os);
+    for (const c of g.active) if (!skip.includes(c)) {
+      const t = g.teams[c], n = Math.max(0, 19 - t.squad.length), s = shape(t.squad); if (!n) continue;
+      pool.filter(p => !out.has(p.id)).sort((a, b) => a.base - b.base || (GUIDE[need(b)] - s[need(b)]) - (GUIDE[need(a)] - s[need(a)])).slice(0, n + 3).forEach(p => out.add(p.id));
+    }
+    return [...out];
+  }
+}
+
+export const CLOCK = 5000, QUICK = 1300;                    // one bar, and one bar when no person is still in
+export class Driver {
+  // humans: list of team codes played by people. onAction(action) runs after every step.
+  constructor(game, { seed, humans = [], room = false, onAction = () => {}, onClock = () => {}, speed = 1 }) {
+    Object.assign(this, { game, humans, room, onAction, onClock, speed, away: new Set(), stars: new Set(), timer: null });
+    this.minds = new Minds(game, seed); this.seed = seed;
+  }
+  stop() { clearTimeout(this.timer); this.timer = null; }
+  do(a) { this.game.apply(a); this.onAction(a); }
+  // Is a person still able to bid for this player?
+  live(solo = this.humans) { const g = this.game, here = solo.filter(c => !this.away.has(c)); return (here.length ? here : solo).some(c => !g.lot.passed.includes(c) && (g.lot.leader === c || !g.whyNot(c))); }
+  // A player is sold only after two full bars without a new bid. With no bid at all, one bar and he is unsold.
+  bars(solo) { return [this.live(solo) ? CLOCK : QUICK, this.game.lot.leader ? 2 : 1]; }
+  // The next automatic step for this phase: [action, delay in ms at 1x], or null to wait for a person.
+  plan(solo = this.humans) {
+    const g = this.game, l = g.lot, human = c => solo.includes(c), think = (c, ms) => this.away.has(c) ? 4000 : ms, r = hash(this.seed, g.log.length, 'delay');
+    switch (g.phase) {
+      case 'bidding': {
+        const team = this.minds.bidder(solo); if (team) return [{ t: 'bid', team }, this.live(solo) ? (l.leader && r > .9 ? CLOCK * 1.35 : 700 + r * 1900) : 350 + r * 700];   // now and then a team waits for the second bar
+        const [bar, n] = this.bars(solo); return [{ t: 'hammer' }, bar * n];
+      }
+      case 'rtm': { const c = g.player.prev; return human(c) ? [{ t: 'rtm', yes: false }, think(c, 20000)] : [{ t: 'rtm', yes: this.minds.limit(c, g.player) >= l.price * .98 }, 2800]; }
+      case 'raise': {
+        if (human(l.leader)) return [{ t: 'raise', amount: 0 }, think(l.leader, 30000)];
+        const lim = this.minds.limit(l.leader, g.player), one = step(l.price), n = Math.min(3, Math.floor((lim * 1.05 - l.price) / one)), amount = l.price + one * n;
+        return [{ t: 'raise', amount: n > 0 && !blocked(g.teams[l.leader], g.player, amount) ? amount : 0 }, 2800];
+      }
+      case 'match': { const c = g.player.prev, ok = !blocked(g.teams[c], g.player, l.price); return human(c) ? [{ t: 'match', yes: false }, think(c, 20000)] : [{ t: 'match', yes: ok && this.minds.limit(c, g.player) >= l.price * .95 }, 2800]; }
+      case 'sold': return [{ t: 'next' }, !l.leader ? 1300 : g.log.at(-1).t === 'hammer' ? 2300 : 3800];
+      case 'break': {                                        // people get time to star players before the accelerated round
+        const a = this.roundAction(solo); if (!solo.length || !a.ids.length && g.next !== 'fast') return [a, 0];
+        return [a, g.next === 'fast' ? 40000 : 6000];
+      }
+    }
+    return null;                                             // ready, done
+  }
+  // Who comes up in the next round. `stars` holds the players starred by people.
+  roundAction(solo = this.humans) {
+    const g = this.game, name = g.next, mine = g.rest.filter(id => this.stars.has(id)); let ids;
+    if (name === 'fast') { const all = this.minds.stars(solo); mine.forEach(id => all.add(id)); ids = g.rest.filter(id => all.has(id)); }
+    else if (name === 'uncapped') { const free = g.rest.filter(id => !g.byId[id].capped); ids = shuffle([...mine.filter(id => free.includes(id)), ...shuffle(free.filter(id => !this.stars.has(id)), this.seed + 'u')].slice(0, UNCAPPED), this.seed + 'v'); }
+    else ids = [...new Set([...g.unsold, ...mine, ...this.minds.fillers(solo)])];
+    return { t: 'round', name, ids };
+  }
+  tick() {                                                   // schedule the next automatic step
+    this.stop();
+    const p = this.plan(); if (!p) return this.onClock(0);
+    const ms = p[1] / this.speed, g = this.game;
+    // People see the full clock; a computer bid simply lands before it runs out.
+    const [bar, n] = g.phase === 'bidding' ? this.bars() : [p[1], 1]; this.onClock(bar * n / this.speed, n);
+    this.timer = setTimeout(() => {
+      this.do(p[0].t === 'round' ? this.roundAction() : p[0]);   // stars may have changed while waiting
+      if (ms < 1) for (let i = 0, q; i < 40 && (q = this.plan()) && q[1] / this.speed < 1; i++) this.do(q[0]);   // test speeds only
+      this.tick();
+    }, ms);
+  }
+  act(a) { this.do(a); if (a.t === 'pass' && this.timer && this.live()) return; this.tick(); }   // a pass does not give the others more time
+                         // a person did something (throws when it is not allowed)
+  // Play on at once until `until()` is true. Teams in `auto` are bid for by the computer.
+  rush(until, auto = []) {
+    this.stop(); const solo = this.humans.filter(c => !auto.includes(c)); let guard = 60000;
+    while (guard-- && !until() && this.game.phase !== 'done') {
+      const g = this.game; if (g.phase === 'ready') { this.do({ t: 'start' }); continue; }
+      if (g.phase === 'break') { this.do(this.roundAction(solo)); continue; }
+      this.do(this.plan(solo)[0]);
+    }
+    this.tick();
+  }
+}

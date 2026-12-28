@@ -1,0 +1,7 @@
+node_modules/
+stats.json
+__pycache__/
+my-photos/*
+!my-photos/still-needed.txt
+.env
+*.log
