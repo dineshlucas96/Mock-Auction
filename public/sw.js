@@ -1,5 +1,5 @@
 // Network first, so a new version always wins; the last good copy is used offline.
-const C = 'elam-veedu-27';
+const C = 'elam-veedu-28';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {

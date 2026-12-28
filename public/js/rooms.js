@@ -35,6 +35,8 @@ async function back() {
 const check = () => { if (R.me && !document.hidden && (es?.readyState !== EventSource.OPEN || Date.now() - heard > 20000)) back(); };
 addEventListener('solo', () => { if (R.me && S.live?.kind !== 'room') leave(true); });   // a solo game gives up a seat in a waiting room
 document.addEventListener('visibilitychange', check); addEventListener('online', check); addEventListener('focus', check); setInterval(check, 10000);
+// Free hosts stop an app that gets no requests for a while, and listening to a room is not a request. So say hello now and then.
+setInterval(() => { if (R.me) post({ ...R.me, do: 'here' }).catch(() => {}); }, 240000);
 function forget() { clearTimeout(trying); es?.close(); es = null; const me = R.me; R.lobby = null; R.keep = null; R.me = null; sessionStorage.removeItem(KEY); try { if (!me || kept(localStorage)?.key === me.key) localStorage.removeItem(KEY); } catch { /* private mode */ } }
 function leave(tell) { if (tell && R.me) post({ ...R.me, do: 'leave' }).catch(() => {}); forget(); }
 R.tickWait = () => { const e = $('#wait'); if (e && end) e.textContent = `Starts in ${Math.max(0, Math.ceil((end - Date.now()) / 1000))} seconds`; }; setInterval(R.tickWait, 500);

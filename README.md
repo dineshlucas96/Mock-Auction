@@ -26,6 +26,8 @@ To add your own: name each picture after the player, such as `Devon Conway.jpg`,
 
 It is one Node process that serves the site and runs the rooms. There is nothing to install or build.
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/dineshlucas96/Mock-Auction)
+
 - Use a host that runs a Node web service, such as Render, Railway, Fly.io or a VPS. Start command: `npm start`. The host's `PORT` is used automatically.
 - Run **one** instance only. Rooms live in memory, so a second instance would not know them, and a restart or a sleeping free plan ends them.
 - Static hosts such as GitHub Pages, Netlify or Vercel can serve the `public` folder, but only the solo game works there.

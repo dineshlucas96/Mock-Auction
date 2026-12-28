@@ -1,0 +1,13 @@
+# Render reads this file and sets everything up: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: elam-veedu
+    runtime: node
+    plan: free
+    region: singapore        # the closest Render region to India
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
