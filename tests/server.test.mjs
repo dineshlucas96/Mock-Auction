@@ -34,6 +34,16 @@ test('a lost connection keeps the seat, the team and the host waits for nobody',
   await post({ do: 'start', ...a }); await until(() => B2.g?.log.length > 3); B2.stop(); await until(() => A.g.log.length > 60); const B3 = await phone(b); await until(() => B3.g); assert.equal(B3.lobby.seats[1].team, team); assert.ok(B3.lobby.seats[1].on);
   await Promise.all([A.done, B3.done]); assert.deepEqual(A.g.teams, B3.g.teams); assert.ok((await post({ do: 'here', ...b })).on); A.stop(); B3.stop();
 });
+test('fast mode, then trades, then the star window, then the bidding', { timeout: 20000 }, async () => {
+  const { Room } = await import('../server.mjs'), r = new Room('mini', false, true), a = r.join('Ann'), b = r.join('Bo'); r.timed = () => r.seats.forEach(s => { s.done = false; }); const no = f => assert.throws(f);
+  no(() => r.act(a, { do: 'trade', deal: {} })); no(() => r.act(b, { do: 'start' })); r.act(a, { do: 'start', from: 'lobby' }); assert.equal(r.step, 'trade'); r.act(a, { do: 'start', from: 'lobby' }); assert.equal(r.step, 'trade');   // a double click skips nothing
+  const w = r.world, give = w.teams[a.team].squad.find(p => p.name !== w.teams[a.team].captain && !p.os); r.act(b, { do: 'ready' }); let sent; for (const p of w.teams[b.team].squad) try { sent = r.act(a, { do: 'trade', deal: { b: b.team, give: [give.id], get: [p.id], cash: 0 } }); break; } catch { /* not for trade */ }
+  assert.equal(sent.ans, 'sent'); r.act(a, { do: 'ready' }); assert.equal(r.step, 'trade');   // a new offer waits for its answer
+  r.act(b, { do: 'answer', id: r.offers[0].id, yes: true }); assert.equal(r.deals.length, 1); r.act(b, { do: 'ready' }); assert.equal(r.step, 'stars'); no(() => r.act(a, { do: 'trade', deal: {} }));
+  assert.equal(r.game.cfg.fast, true); assert.equal(r.drv.speed, 40000); const star = r.game.rest[5]; r.act(b, { do: 'stars', ids: [star] }); assert.ok(r.drv.stars.has(star));
+  r.act(a, { do: 'ready' }); assert.equal(r.step, 'stars'); r.leave(b); assert.equal(r.step, 'live'); no(() => r.act(a, { do: 'start' })); r.close();
+  const m = new Room('mega', false), c = m.join('Cy'); m.timed = () => {}; m.act(c, { do: 'start' }); m.act(c, { do: 'ready' }); assert.equal(m.step, 'keep'); m.act(c, { do: 'keep', ids: [] }); assert.equal(m.step, 'stars'); assert.equal(m.game.cfg.fast, false); m.close();
+});
 // Small batches: hundreds of connections at one instant make the test client itself time out. Up to 500 requests, because the count resets every 10 seconds.
 test('visitors behind a proxy each have their own request limit', async () => {
   const hit = ip => fetch(at + '/api', { method: 'POST', body: '{"do":"x"}', headers: { 'x-forwarded-for': '9.9.9.9, ' + ip } }).then(r => r.status); let limited = false; for (let i = 0; i < 25 && !limited; i++) limited = (await Promise.all(Array.from({ length: 20 }, () => hit('1.2.3.4')))).includes(429); assert.ok(limited); assert.equal(await hit('5.6.7.8'), 400);

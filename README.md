@@ -12,7 +12,7 @@ An unofficial IPL mock auction game. No packages to install; it needs Node 20 or
 | `public/js/engine.js` | The auction as a replayable list of actions |
 | `public/js/driver.js` | Computer teams and the clock, used by the browser and the server |
 | `public/js/season.js` | Ratings, fixtures and ball-by-ball matches |
-| `public/js/app.js`, `auction.js`, `market.js`, `rooms.js`, `squads.js`, `seasonview.js`, `play.js` | The screens |
+| `public/js/app.js`, `auction.js`, `market.js`, `rooms.js`, `squads.js`, `seasonview.js`, `stars.js`, `play.js` | The screens |
 | `public/js/sound.js`, `fx.js` | Sounds and motion |
 | `public/js/data.js` | Generated player and team data |
 
