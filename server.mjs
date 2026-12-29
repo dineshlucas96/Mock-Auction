@@ -50,7 +50,7 @@ export class Room {
     clearTimeout(this.wait); if (this.phase === 'live' || !this.seats.length) return;
     const extra = { fast: this.fast, ...this.idle ? { idle: codes.filter(c => !this.seats.some(s => s.team === c)) } : {} };
     const cfg = this.mode === 'mega' ? C.megaConfig(this.world, this.keeps, this.seed, extra) : C.miniConfig(this.world, this.seed, extra);
-    this.game = new Game(cfg); this.phase = 'live'; this.timed(60000, () => this.open()); this.lobby(); this.all('game', { cfg, log: [] });
+    this.game = new Game(cfg); this.phase = 'live'; this.timed(120000, () => this.open()); this.lobby(); this.all('game', { cfg, log: [] });
     this.drv = new Driver(this.game, { seed: this.mind, humans: this.humans(), room: true, speed: SPEED * (this.fast ? 2 : 1),
       onAction: a => { this.touched = Date.now(); this.all('a', { n: this.game.log.length, a }); }, onClock: (ms, bars = 1) => { this.clock = { ms, bars, at: Date.now() }; this.all('clock', { ms, bars }); } });
     this.drv.stars = this.stars(); this.crowd();

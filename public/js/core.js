@@ -62,7 +62,10 @@ export function firstWorld(D) {
   return { year: 2027, kind: 'mini', cap: RULES.cap, sets: D.sets, list: D.list.map(copy),
     teams: Object.fromEntries(D.teams.map(t => [t.code, { code: t.code, name: t.name, captain: t.captain, purse: t.purse, squad: t.squad.map(copy) }])) };
 }
-export const untouchable = (team, p) => p.name === team.captain || team.squad.slice().sort((a, b) => worth(b) - worth(a)).slice(0, 2).some(x => x.id === p.id);
+// Anyone can be traded. Computer teams just do not offer these players themselves.
+const untouchable = (team, p) => p.name === team.captain || team.squad.slice().sort((a, b) => worth(b) - worth(a)).slice(0, 2).some(x => x.id === p.id);
+
+const captainOf = t => t.squad.some(p => p.name === t.captain) ? t.captain : t.squad.slice().sort((a, b) => worth(b) - worth(a))[0]?.name;
 
 export function checkDeal(world, mode, d, deals = []) {     // d: {a, b, give:[ids from a], get:[ids from b], cash: paid by a (minus = received)}
   const A = world.teams[d.a], B = world.teams[d.b], c = d.cash;
@@ -74,7 +77,6 @@ export function checkDeal(world, mode, d, deals = []) {     // d: {a, b, give:[i
   const give = d.give.map(id => A.squad.find(p => p.id === id)), get = d.get.map(id => B.squad.find(p => p.id === id));
   if ([...give, ...get].some(p => !p)) return 'A player has already moved';
   if ([...give, ...get].some(p => p.moved)) return 'A player moves once in a window';
-  if (give.some(p => p.name === A.captain) || get.some(p => untouchable(B, p))) return 'Captains and the two biggest stars of a team are not for trade';
   const used = t => deals.filter(x => x.a === t).length;
   if (used(d.a) >= RULES.deals[mode]) return 'No trades left in this window';
   const fees = mode === 'mega' ? 0 : sum(get, p => p.fee) - sum(give, p => p.fee);
@@ -108,6 +110,7 @@ export function applyDeal(world, mode, d) {
   A.cash = (A.cash || 0) - d.cash; B.cash = (B.cash || 0) + d.cash;
   A.squad = A.squad.filter(p => !give.includes(p)).concat(get.map(p => ({ ...p, moved: true, from: d.b })));
   B.squad = B.squad.filter(p => !get.includes(p)).concat(give.map(p => ({ ...p, moved: true, from: d.a })));
+  for (const t of [A, B]) t.captain = captainOf(t);           // a traded captain is replaced
 }
 export function withDeals(world, mode, deals) { const w = structuredClone(world); deals.forEach(d => applyDeal(w, mode, d)); return w; }
 export function offersFor(world, mode, code, seed, deals) {  // two computer teams come with an offer
@@ -206,7 +209,7 @@ export function nextWorld(game) {                            // a finished aucti
   const year = game.cfg.year + 1, id = p => ({ ...p, fee: p.fee, age: p.age ? p.age + 1 : undefined, how: undefined, moved: undefined });
   const teams = {};
   for (const t of Object.values(game.teams)) {
-    const squad = t.squad.map(id), cap = t.squad.some(p => p.name === t.captain) ? t.captain : squad.slice().sort((a, b) => worth(b) - worth(a))[0]?.name;
+    const squad = t.squad.map(id), cap = captainOf({ ...t, squad });
     teams[t.code] = { code: t.code, name: t.name, captain: cap, squad, purse: capFor(year) - sum(squad, p => p.fee) };
   }
   const bought = new Set(Object.values(game.teams).flatMap(t => t.squad.map(p => p.id)));

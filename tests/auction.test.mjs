@@ -53,9 +53,10 @@ test('right to match: raise, then match', () => {
   assert.throws(() => g.apply({ t: 'raise', amount: g.lot.price + 1 })); g.apply({ t: 'raise', amount: g.lot.price + 100 }).apply({ t: 'match', yes: true });
   assert.equal(g.results[g.lot.id].team, old); assert.equal(g.rtm[old], cards - 1);
 });
-test('trades move fees and refuse stars', () => {
-  const w = C.firstWorld(D), A = w.teams.CSK, B = w.teams.MI, a = A.squad.find(p => p.name !== A.captain && !p.os), b = B.squad.find(p => !C.untouchable(B, p) && !p.os), total = A.purse + B.purse, d = { a: 'CSK', b: 'MI', give: [a.id], get: [b.id], cash: 0 };
-  assert.match(C.checkDeal(w, 'mini', { ...d, get: [B.squad.find(p => p.name === B.captain).id] }), /not for trade/);
+test('trades move fees, and captains and stars can go', () => {
+  const w = C.firstWorld(D), A = w.teams.CSK, B = w.teams.MI, a = A.squad.find(p => p.name !== A.captain && !p.os), b = B.squad.find(p => p.name !== B.captain && !p.os), total = A.purse + B.purse, d = { a: 'CSK', b: 'MI', give: [a.id], get: [b.id], cash: 0 };
+  for (const mode of ['mini', 'mega']) { const x = C.firstWorld(D), ca = x.teams.CSK.squad.find(p => p.name === x.teams.CSK.captain), cb = x.teams.MI.squad.find(p => p.name === x.teams.MI.captain), swap = { ...d, give: [ca.id], get: [cb.id] };
+    assert.equal(C.checkDeal(x, mode, swap), null); C.applyDeal(x, mode, swap); for (const t of [x.teams.CSK, x.teams.MI]) assert.ok(t.squad.some(p => p.name === t.captain)); assert.ok(x.teams.MI.squad.some(p => p.id === ca.id)); }
   if (!C.checkDeal(w, 'mini', d)) { C.applyDeal(w, 'mini', d); assert.equal(A.purse + B.purse, total); assert.ok(A.squad.some(p => p.id === b.id && p.moved)); }
   assert.equal(C.judge(C.firstWorld(D), 'mini', { ...d, give: [], get: [b.id], cash: -1500 }, 1).ans, 'no');
   for (const t of D.teams) assert.ok(Array.isArray(C.offersFor(C.firstWorld(D), 'mini', t.code, 4, [])));
