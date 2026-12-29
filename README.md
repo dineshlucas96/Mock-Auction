@@ -39,3 +39,6 @@ It is one Node process that serves the site and runs the rooms. There is nothing
 - `data.js` holds facts (names, base prices, purses, fees, results) taken from the data file served by ipl.sportzclaus.com. Check it against the official IPL lists, or rebuild it from them.
 - Rooms live in memory: restarting the server ends them, and they need one always-on Node process. Static hosting runs the solo game only.
 - Team names belong to their owners. Sound credits are in `public/sfx/LICENSE.txt`. The font is Anek Tamil (SIL Open Font License).
+## Live demo 
+"https://elam-veedu.onrender.com/"
+
