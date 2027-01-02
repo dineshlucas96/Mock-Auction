@@ -1,5 +1,5 @@
 // Runs a Game: computer teams, the clock, fast-forward. Used in the browser (solo) and on the server (rooms).
-import { GUIDE, RULES, UNCAPPED, blocked, clamp, gauss, hash, maxBid, need, shape, shuffle, step, sum, worth } from './core.js';
+import { GUIDE, RULES, UNCAPPED, aiRange, blocked, clamp, gauss, hash, maxBid, need, shape, shuffle, step, sum, worth } from './core.js';
 
 export class Minds {                                         // what each computer team will pay; never sent to other players
   constructor(game, seed) {
@@ -25,8 +25,10 @@ export class Minds {                                         // what each comput
     if (!late && t.squad.length >= RULES.maxSquad - 3 && v < 450) return 0;
     if (late && hash(this.seed, code, p.id, 'late', g.round) < (t.squad.length < 22 ? .13 : .06)) v = Math.max(v, p.base * (1.15 + 2.2 * hash(this.seed, code, p.id, 'how')));
     if (to18 <= 0 && v < p.base * 1.1) return 0;
+    if (v >= p.base) v = clamp(v, ...aiRange(p));            // a team that wants him stays close to his last fee
     return Math.min(v, spare);
   }
+  takes(code, p, price, slack) { return price <= aiRange(p)[1] && this.limit(code, p) >= price * slack; }   // right to match: a little above the limit is fine, above the cap is not
   bidder(skip) {
     const g = this.g, amount = g.nextBid, can = g.active.filter(c => !skip.includes(c) && !g.whyNot(c) && this.limit(c, g.player) >= amount);
     return can.length ? can[Math.floor(hash(this.seed, g.log.length, 'who') * can.length)] : null;
@@ -70,13 +72,13 @@ export class Driver {
         const team = this.minds.bidder(solo); if (team) return [{ t: 'bid', team }, this.live(solo) ? (l.leader && r > .9 ? CLOCK * 1.35 : 700 + r * 1900) : 350 + r * 700];   // now and then a team waits for the second bar
         const [bar, n] = this.bars(solo); return [{ t: 'hammer' }, bar * n];
       }
-      case 'rtm': { const c = g.player.prev; return human(c) ? [{ t: 'rtm', yes: false }, think(c, 20000)] : [{ t: 'rtm', yes: this.minds.limit(c, g.player) >= l.price * .98 }, 2800]; }
+      case 'rtm': { const c = g.player.prev; return human(c) ? [{ t: 'rtm', yes: false }, think(c, 20000)] : [{ t: 'rtm', yes: this.minds.takes(c, g.player, l.price, .98) }, 2800]; }
       case 'raise': {
         if (human(l.leader)) return [{ t: 'raise', amount: 0 }, think(l.leader, 30000)];
-        const lim = this.minds.limit(l.leader, g.player), one = step(l.price), n = Math.min(3, Math.floor((lim * 1.05 - l.price) / one)), amount = l.price + one * n;
+        const lim = this.minds.limit(l.leader, g.player), one = step(l.price), n = Math.min(3, Math.floor((Math.min(lim * 1.05, aiRange(g.player)[1]) - l.price) / one)), amount = l.price + one * n;
         return [{ t: 'raise', amount: n > 0 && !blocked(g.teams[l.leader], g.player, amount) ? amount : 0 }, 2800];
       }
-      case 'match': { const c = g.player.prev, ok = !blocked(g.teams[c], g.player, l.price); return human(c) ? [{ t: 'match', yes: false }, think(c, 20000)] : [{ t: 'match', yes: ok && this.minds.limit(c, g.player) >= l.price * .95 }, 2800]; }
+      case 'match': { const c = g.player.prev, ok = !blocked(g.teams[c], g.player, l.price); return human(c) ? [{ t: 'match', yes: false }, think(c, 20000)] : [{ t: 'match', yes: ok && this.minds.takes(c, g.player, l.price, .95) }, 2800]; }
       case 'sold': return [{ t: 'next' }, !l.leader ? 1300 : g.log.at(-1).t === 'hammer' ? 2300 : 3800];
       case 'break': {                                        // people get time to star players before the accelerated round
         const a = this.roundAction(solo); if (!solo.length || !a.ids.length && g.next !== 'fast') return [a, 0];

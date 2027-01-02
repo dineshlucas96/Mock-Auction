@@ -4,22 +4,24 @@ import { $, CODES, T, bars, colors, credits, esc, face, facts, go, kind, morph, 
 import { idle } from './fx.js'; import { S, allPlayers, liveLine, person, save } from './auction.js'; import { career } from './market.js';
 const { money } = C, year = () => S.live?.g.cfg.year || 2027;
 const baseSquads = Object.fromEntries(D.teams.map(t => [t.code, t])), staticIds = Object.fromEntries([...D.list, ...D.teams.flatMap(t => t.squad)].map(p => [p.id, p]));
-let tab = 'CSK';
+let tab = null;                                              // null: open on the team this person plays
 views.teams = {
+  leave() { tab = null; },
   html() {
-    const g = S.live?.g, t = g ? g.teams[tab] : baseSquads[tab], sh = C.shape(t.squad), spent = C.sum(t.squad, p => p.fee);
+    tab ||= S.live?.me || store.get('team', 'CSK'); const g = S.live?.g, t = g ? g.teams[tab] : baseSquads[tab], sh = C.shape(t.squad), spent = C.sum(t.squad, p => p.fee);
     return `<div class="stack"><h1>Teams</h1><p class="soft">${g ? 'Squads as they stand in your game.' : 'Squads and purses before the 2027 auction.'}</p><div class="rack" role="group" aria-label="Team">${CODES.map(c => paddle(c, '', 'button', `id="tm-${c}" data-do="tab" data-c="${c}" aria-pressed="${c === tab}" aria-label="${T[c].name}"`)).join('')}</div>
     <section class="band" style="${colors(tab)}"><h2>${T[tab].name}</h2>${facts([['Purse', money(t.purse)], ['Squad', `${t.squad.length}/25`], ['Overseas', `${C.overseas(t.squad)}/8`], ['Paid out', money(spent)]])}<small>Batters ${sh.BAT}, keepers ${sh.WK}, all-rounders ${sh.AR}, pace ${sh.PACE}, spin ${sh.SPIN}. Captain: ${esc(t.captain)}</small></section><section class="card">${squadList(t.squad)}</section></div>`;
   }
 };
 let q = { text: '', role: '', from: '', only: false };
+let inList = new Set(), flush = () => {};                     // the sets on the screen, and a way to draw the rest of them at once
 const listed = () => S.live ? S.live.g.cfg.lots : D.list;
 function rows() {
   const L = S.live, g = L?.g, sets = g ? g.cfg.sets : D.sets, text = q.text.toLowerCase();
   const hit = listed().filter(p => (!text || p.name.toLowerCase().includes(text) || p.country.toLowerCase().includes(text)) && (!q.role || C.need(p) === q.role) && (!q.from || (q.from === 'os') === p.os) && (!q.only || L?.stars.has(p.id)) && (!q.left || g?.rest.includes(p.id)));
-  if (!hit.length) return [() => '<p class="card">No player matches. Try a shorter name or clear the filters.</p>'];
+  inList = new Set(hit.map(p => p.set)); if (!hit.length) return [() => '<p class="card">No player matches. Try a shorter name or clear the filters.</p>'];
   const by = Map.groupBy ? Map.groupBy(hit, p => p.set) : hit.reduce((m, p) => m.set(p.set, [...(m.get(p.set) || []), p]), new Map());
-  return sets.filter(s => by.has(s.code)).map(s => () => `<section class="card"><h3>${esc(s.label)}</h3><ul class="list">${by.get(s.code).map(playerRow).join('')}</ul></section>`);
+  return sets.filter(s => by.has(s.code)).map(s => () => `<section class="card" data-set="${s.code}"><h3><small class="yel">Set ${sets.indexOf(s) + 1}</small> ${esc(s.label)}</h3><ul class="list">${by.get(s.code).map(playerRow).join('')}</ul></section>`);
 }
 export const playerRow = p => {
   const L = S.live, g = L?.g, r = g?.results[p.id], st = g?.lot?.id === p.id && g.phase === 'bidding' ? 'On the block' : r?.team ? `${r.team} ${money(r.price)}` : r?.unsold ? 'Unsold' : r?.uncalled ? 'Not called' : '';
@@ -29,9 +31,18 @@ let fillId = 0;
 function fill() {                                            // the first sets at once, the others while the page is idle
   const box = $('#rows'), all = rows(), id = ++fillId, few = innerWidth < 861 ? 1 : 3; box.innerHTML = all.slice(0, few).map(f => f()).join(''); let i = few;
   const more = () => { if (id !== fillId || !box.isConnected || i >= all.length) return; box.insertAdjacentHTML('beforeend', all[i++]()); idle(more); }; idle(more);
+  flush = () => { if (id === fillId && i < all.length) box.insertAdjacentHTML('beforeend', all.slice(i, i = all.length).map(f => f()).join('')); }; jumpMark();
 }
+// A small arrow to the set that is being auctioned now. It goes away while that set is on the screen.
+const setNow = () => { const g = S.live?.g; return g?.player ? g.setOf(g.player.id) : null; }, setCard = s => document.querySelector(`#rows [data-set="${s.code}"]`);
+function jumpMark() {
+  const e = $('#jump'); if (!e) return; const s = setNow(), r = s && setCard(s)?.getBoundingClientRect();
+  e.hidden = !s || !inList.has(s.code) || !!r && r.top < innerHeight * .7 && r.bottom > 120; if (e.hidden) return;
+  const text = `${r && r.bottom <= 120 ? '↑' : '↓'} Jump to set ${S.live.g.cfg.sets.indexOf(s) + 1}`; if (e.textContent !== text) e.textContent = text;
+}
+addEventListener('scroll', jumpMark, { passive: true }); addEventListener('action', jumpMark);
 views.players = {
-  html: () => `<div class="stack"><div class="row between"><h1>Players</h1><a class="u" href="#teams">All ten squads</a></div><p class="soft hint">${listed().length} on the list for IPL ${year()}. ${S.live ? `The first ${C.MAIN} are all called. After that, starred players come first, so star the ones you want.` : 'Start an auction to star players.'}</p><div class="row filters"><input type="search" id="q" placeholder="Name or country" aria-label="Search players" value="${esc(q.text)}"><select id="q-role" aria-label="Role"><option value="">All roles</option>${[['BAT', 'Batters'], ['WK', 'Wicketkeepers'], ['AR', 'All-rounders'], ['PACE', 'Fast bowlers'], ['SPIN', 'Spinners']].map(([v, t]) => `<option value="${v}" ${q.role === v ? 'selected' : ''}>${t}</option>`).join('')}</select><select id="q-from" aria-label="From"><option value="">Everywhere</option><option value="in" ${q.from === 'in' ? 'selected' : ''}>India</option><option value="os" ${q.from === 'os' ? 'selected' : ''}>Overseas</option></select><button class="btn ${q.only ? 'on' : ''}" id="q-only" data-do="onlystars" aria-pressed="${q.only}">★ My list</button>${S.live ? `<button class="btn ${q.left ? 'on' : ''}" id="q-left" data-do="onlyleft" aria-pressed="${!!q.left}">Not called yet</button>` : ''}</div><div id="rows" class="grid two" style="align-items:start"></div></div>`,
+  html: () => `<div class="stack"><div class="row between"><h1>Players</h1><a class="u" href="#teams">All ten squads</a></div><p class="soft hint">${listed().length} on the list for IPL ${year()}. ${S.live ? `The first ${C.MAIN} are all called. After that, starred players come first, so star the ones you want.` : 'Start an auction to star players.'}</p><div class="row filters"><input type="search" id="q" placeholder="Name or country" aria-label="Search players" value="${esc(q.text)}"><select id="q-role" aria-label="Role"><option value="">All roles</option>${[['BAT', 'Batters'], ['WK', 'Wicketkeepers'], ['AR', 'All-rounders'], ['PACE', 'Fast bowlers'], ['SPIN', 'Spinners']].map(([v, t]) => `<option value="${v}" ${q.role === v ? 'selected' : ''}>${t}</option>`).join('')}</select><select id="q-from" aria-label="From"><option value="">Everywhere</option><option value="in" ${q.from === 'in' ? 'selected' : ''}>India</option><option value="os" ${q.from === 'os' ? 'selected' : ''}>Overseas</option></select><button class="btn ${q.only ? 'on' : ''}" id="q-only" data-do="onlystars" aria-pressed="${q.only}">★ My list</button>${S.live ? `<button class="btn ${q.left ? 'on' : ''}" id="q-left" data-do="onlyleft" aria-pressed="${!!q.left}">Not called yet</button>` : ''}</div><div id="rows" class="grid two" style="align-items:start"></div><button id="jump" class="btn jump" data-do="jumpset" hidden></button></div>`,
   after() { const f = () => { q.text = $('#q').value; q.role = $('#q-role').value; q.from = $('#q-from').value; fill(); }; const box = $('#rows'); if (scrollY > 60) fill(); else requestAnimationFrame(() => setTimeout(() => { if (box.isConnected) fill(); }));  $('#q').oninput = f; $('#q-role').onchange = f; $('#q-from').onchange = f; }
 };
 // The assistant: which roles to buy next, and who can still come up.
@@ -61,6 +72,7 @@ views.squad = {
 };
 on({
   credits: () => sheet('Photo credits', `<p>Photos with a licence link come from Wikimedia Commons and were cropped to fit. Players without one are shown as a 3D emoji, which is not a likeness (heads: Microsoft Fluent Emoji, MIT licence).</p><ul class="list">${Object.entries(credits).sort().map(([n, c]) => `<li><span class="grow"><b>${esc(n)}</b><br><small class="soft">${esc(c.by)}</small></span>${c.url ? `<a class="u" target="_blank" rel="noopener" href="${esc(c.url)}">${esc(c.lic)}</a>` : ''}</li>`).join('')}</ul>`),
+  jumpset: () => { const s = setNow(); if (!s) return; flush(); const go = () => setCard(s)?.scrollIntoView({ block: 'start' }); go(); requestAnimationFrame(() => { go(); requestAnimationFrame(() => { go(); jumpMark(); }); }); },   // again once the cards on the way have their real height
   peek: e => peek(e.dataset.c), tab: e => { tab = e.dataset.c; render(); }, showteam: e => { tab = e.dataset.c; go('teams'); }, onlyleft: e => { q.left = e === true || !q.left; render(); }, onlystars: () => { q.only = !q.only; render(); },
   star: e => { const L = S.live; if (!L) return toast('Start an auction first, then star players'); const i = e.dataset.id; L.stars.has(i) ? L.stars.delete(i) : L.stars.add(i); e.setAttribute('aria-pressed', L.stars.has(i)); save(); L.sync?.(); dispatchEvent(new Event('starsbar')); },
   player: e => { const id = e.dataset.id, cw = career()?.world, p = allPlayers()[id] || (cw && Object.values(cw.teams).flatMap(t => t.squad).find(x => x.id === id)) || staticIds[id]; if (!p) return; const c = p.caps || [], n = v => v ?? 'None';

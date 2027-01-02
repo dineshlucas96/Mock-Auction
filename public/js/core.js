@@ -37,6 +37,9 @@ export function worth(p) {
   if (!p.capped) return Math.round((p.base + ipl * 4 + prev * .5) * agef);
   return Math.round((p.base + Math.min((t || 0) * .3 + (o || 0) * .6 + (tt || 0) * 1.4, 130) * 3 + ipl * 2 + prev * .45) * agef);
 }
+// How far a computer team may go: within ₹5 crore of his last fee. Without one, ₹10 crore for a capped player and ₹2 crore for an uncapped one.
+export const AI = { swing: 500, capped: 1000, uncapped: 200 };
+export const aiRange = p => p.prevFee != null ? [Math.max(0, p.prevFee - AI.swing), p.prevFee + AI.swing] : [0, p.capped ? AI.capped : AI.uncapped];
 export const rating = p => Math.round(clamp(40 + 7.4 * Math.log2(Math.max(30, worth(p)) / 30), 36, 94));
 
 // The four rounds. The first `main` players all come up; then starred players, 50 random uncapped players, and the unsold list.
