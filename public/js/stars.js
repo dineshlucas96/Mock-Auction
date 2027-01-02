@@ -1,5 +1,5 @@
 // The star window: everyone outside the first 128. Starred players come up in the accelerated round. Opens before the bidding in a room.
-import * as C from './core.js'; import { $, GROUPS, on, esc, render, view, views } from './ui.js';
+import * as C from './core.js'; import { $, GROUPS, morph, on, esc, render, view, views } from './ui.js';
 import { S } from './auction.js'; import { R } from './rooms.js'; import { retained } from './market.js'; import { playerRow } from './squads.js';
 let tab = 'pick', text = '', role = '', mine = false;
 function bar() {
@@ -23,5 +23,5 @@ views.stars = {
   after() { R.tickWait(); if (!$('#star-rows')) return; fill(); $('#star-q').oninput = e => { text = e.target.value; fill(); }; $('#star-role').onchange = e => { role = e.target.value; fill(); }; }
 };
 // Only the bar changes when someone stars a player or gets ready, so the list and the search box stay put.
-addEventListener('starsbar', () => { const e = $('#starbar'); if (view() === 'stars' && S.live && e) { e.innerHTML = bar(); R.tickWait(); } });
+addEventListener('starsbar', () => { const e = $('#starbar'); if (view() === 'stars' && S.live && e) { morph(e, bar()); R.tickWait(); } });
 on({ startab: e => { tab = e.dataset.k; render(); }, starmine: () => { mine = !mine; render(); } });

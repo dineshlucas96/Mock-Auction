@@ -1,6 +1,6 @@
 // The live auction: solo games, saving, and the auction room screen (also used by online rooms).
 import * as C from './core.js'; import { Game } from './engine.js'; import { Driver } from './driver.js';
-import { $, CODES, T, acts, colors, esc, face, go, kind, on, paddle, photo, render, sheet, shut, store, forgetGame, toast, view, views } from './ui.js';
+import { $, CODES, T, acts, colors, esc, face, go, kind, morph, on, paddle, photo, render, sheet, shut, store, forgetGame, toast, view, views } from './ui.js';
 import { sound } from './sound.js'; import { confetti, tint } from './fx.js';
 const { money } = C;
 export const S = { live: null };                             // live: {kind, g, me, drv, stars:Set, send(action), clock}
@@ -63,7 +63,7 @@ export function parts(L) {                                   // each part is red
   const akey = [g.cfg.seed, g.pos, g.order.length, g.round].join(), ask = L.akey === akey ? L.ask : (L.akey = akey, L.ask = C.advice(g, L.me)); o.me += ask?.needs.length ? `<p class="small"><b class="yel">Buy next:</b> ${ask.needs.map(n => `${n.buy} ${needs.find(x => x[1] === n.k)[0].toLowerCase().slice(0, n.buy === 1 && /s$/.test(needs.find(x => x[1] === n.k)[0]) ? -1 : undefined)}`).join(', ')}</p>` : '';
   o.tools = `${g.cfg.fast ? '<span class="tag yel" style="align-self:center">2x fast</span>' : ''}${solo ? `<button id="t-speed" data-do="speed" aria-label="Speed">${store.get('speed', 1)}x</button>${g.phase === 'break' || g.phase === 'ready' ? '' : `<button id="t-skipset" data-do="skipset">${g.round === 'main' ? 'Skip<i> set</i>' : 'Skip<i> round</i>'}</button>`}<button id="t-nextstar" data-do="nextstar"><i>Next </i>★ <small>${left(L)}</small></button>` : ''}<button id="t-more" data-do="more">More</button><button id="t-quit" data-do="quit">Leave</button>`;
   o.hist = `<h3>Bids for this player</h3>${l?.bids.length ? `<ul class="list hist">${l.bids.slice().reverse().map(([c, n]) => `<li><b>${withName(L, c, true)}</b><span class="grow num">${money(n)}</span></li>`).join('')}</ul>` : '<p class="soft small">None yet.</p>'}`;
-  if (g.queue[g.pos + 1] && photo(g.byId[g.queue[g.pos + 1]])) { const im = new Image(); im.src = photo(g.byId[g.queue[g.pos + 1]]); im.decode().catch(() => {}); }   // ready before he comes up
+  const after1 = g.byId[g.queue[g.pos + 1]]; if (after1 && L.warm !== after1.id) { L.warm = after1.id; const im = L.warmPic = new Image(); im.src = /src="([^"]+)/.exec(face(after1))[1]; im.decode().catch(() => {}); tint(null, photo(after1)); }   // picture and colours ready before he comes up
   const coming = g.queue.slice(g.pos + 1, g.pos + 9).map(i => g.byId[i]), nx = coming[0], star = x => L.stars.has(x.id) ? ' <b class="yel" aria-label="starred">★</b>' : '';
   o.next = done ? '' : !nx ? '<h3>Up next</h3><p class="soft small">That was the last player of this round.</p>' : `<h3>Up next</h3><div class="nextup"><div><b>${esc(nx.name)}${star(nx)}</b><span>${kind(nx)}${nx.os ? `, ${esc(nx.country)}` : ''}</span><span>${nx.prev ? `Was ${nx.prev}. ` : ''}Base ${money(nx.base)}</span></div></div><ol class="list queue">${coming.slice(1, 7).map(x => `<li><span class="grow">${esc(x.name)}${star(x)}<br><small class="soft">${kind(x)}${x.os ? `, ${esc(x.country)}` : ''}</small></span><small class="num">${money(x.base)}</small></li>`).join('')}</ol><p class="soft small">${g.queue.length - g.pos - 1} more in the ${C.ROUNDS[g.round].toLowerCase()}</p>`;
   const sold = g.order.slice(-6).reverse().map(i => [g.byId[i], g.results[i]]);
@@ -94,7 +94,7 @@ function rtmBox(L) {
 // On every other page a small bar shows what is happening, because the auction does not wait.
 export function liveBar() {
   const e = $('#livebar'), L = S.live, g = L?.g, on = L && view() !== 'auction' && !['ready', 'done'].includes(g.phase); e.hidden = !on; document.body.classList.toggle('haslive', !!on); if (!on) return;
-  e.innerHTML = liveLine(L);
+  morph(e, liveLine(L));
 }
 export function liveLine(L) {
   const g = L.g, p = g.player, l = g.lot, r = p && g.results[p.id], can = g.phase === 'bidding' && !L.auto && !g.whyNot(L.me) && !(L.sent?.lot === l.id && L.sent.at === g.nextBid); if (['ready', 'done'].includes(g.phase)) return '';
@@ -110,8 +110,8 @@ function askCard() {
   if (g.phase !== 'raise') L.raise = 0;
   const p = g.player, l = g.lot, me = g.teams[L.me], who = withName(L, g.phase === 'raise' ? p.prev : l.leader), b = (label, act, cls = '', x = '') => `<button class="btn ${cls}" data-do="${act}" ${x}>${label}</button>`, same = C.shape(me.squad)[C.need(p)];
   const say = { rtm: ['Use your RTM card?', `${who} won your old player with ${money(l.price)}. If you use the card, they may set one final bid, and then you decide.`], raise: ['Set your final bid', ''], match: ['Confirm the final bid?', `${who} raised the final bid to ${money(l.price)}. Pay it to keep him, or let him go.`] }[g.phase];
-  d.innerHTML = `<div class="askclock"><i></i></div><p class="askhead">Right to match <b class="num" id="ask-left"></b></p><div class="askwho">${face(p, 'ask')}<div><h2 id="ask-title">${esc(p.name)}</h2><p>${kind(p)}${p.os ? `, ${esc(p.country)}` : ''}</p><b class="num">${money(l.price)}</b></div></div><h3>${say[0]}</h3>${say[1] ? `<p>${say[1]}</p>` : ''}
-    ${g.phase === 'raise' ? raiseBox(L, b) : `<p class="soft small">Cards left: ${g.rtm[L.me]}. Squad ${me.squad.length}/25, ${same} in his role. You would have ${money(me.purse - l.price)} left.</p><div class="askrow">${b(g.phase === 'rtm' ? 'Yes, use RTM' : `Yes, pay ${money(l.price)}`, 'answer', 'go', `data-t="${g.phase}" data-y="1"`)}${b('No, let him go', 'answer', '', `data-t="${g.phase}"`)}</div>`}<button class="link u" data-do="asksquad">Look at my squad first</button>`;
+  morph(d, `<div class="askclock"><i></i></div><p class="askhead">Right to match <b class="num" id="ask-left"></b></p><div class="askwho">${face(p, 'ask')}<div><h2 id="ask-title">${esc(p.name)}</h2><p>${kind(p)}${p.os ? `, ${esc(p.country)}` : ''}</p><b class="num">${money(l.price)}</b></div></div><h3>${say[0]}</h3>${say[1] ? `<p>${say[1]}</p>` : ''}
+    ${g.phase === 'raise' ? raiseBox(L, b) : `<p class="soft small">Cards left: ${g.rtm[L.me]}. Squad ${me.squad.length}/25, ${same} in his role. You would have ${money(me.purse - l.price)} left.</p><div class="askrow">${b(g.phase === 'rtm' ? 'Yes, use RTM' : `Yes, pay ${money(l.price)}`, 'answer', 'go', `data-t="${g.phase}" data-y="1"`)}${b('No, let him go', 'answer', '', `data-t="${g.phase}"`)}</div>`}<button class="link u" data-do="asksquad">Look at my squad first</button>`);
   if (!d.open) d.showModal(); if (asked !== key) { asked = key; buzz([60, 50, 60]); d.querySelector('.go')?.focus({ preventScroll: true }); }
   const tick = () => { const c = S.live?.clock, left = Math.max(0, (c?.end || 0) - Date.now()), e = $('#ask-left'); if (!e) return; e.textContent = c?.ms ? `${Math.ceil(left / 1000)} s` : ''; d.querySelector('.askclock i').style.transform = `scaleX(${c?.ms ? Math.min(1, left / c.ms) : 1})`; }; clearInterval(askT); askT = setInterval(tick, 200); setTimeout(tick);
 }
@@ -119,15 +119,15 @@ const putAway = () => { const g = S.live?.g; if (g) hidden = decision(g); askCar
 $('#ask').addEventListener('cancel', e => { e.preventDefault(); putAway(); });
 let cache = {};
 function paint() {
-  const L = S.live, g = L.g, l = g.lot; if (!$('#a-lot')) return render();
+  const L = S.live, g = L.g, l = g.lot; if (!$('#a-lot')) return document.body.dataset.view === 'auction' ? render() : undefined;   // otherwise the page is about to open
   const o = parts(L), act = document.activeElement?.id;
-  for (const k in o) if (cache[k] !== o[k]) { const e = $('#a-' + k); if (e) { e.innerHTML = o[k]; cache[k] = o[k]; if (k === 'lot') tint(e.querySelector('.backdrop')); } }
+  for (const k in o) if (cache[k] !== o[k]) { const e = $('#a-' + k); if (!e) continue; cache[k] = o[k]; if (k === 'lot' && e.dataset.lot !== String(l?.id)) { e.dataset.lot = l?.id; e.innerHTML = o[k]; } else if (k === 'price') { const was = e.querySelector('.num')?.textContent; morph(e, o[k]); const num = e.querySelector('.num'); if (was && num && num.textContent !== was && !matchMedia('(prefers-reduced-motion:reduce)').matches) num.animate([{ transform: 'translateY(.1em)' }, { transform: 'none' }], { duration: 180, easing: 'ease-out' }); } else morph(e, o[k]); if (k === 'lot') tint(e.querySelector('.backdrop')); }
   if (act && !document.activeElement?.id) document.getElementById(act)?.focus({ preventScroll: true });
   const lead = l?.leader && T[g.results[l.id]?.team || l.leader]; $('.deck').style.setProperty('--lead', lead ? lead.color : '#5d6a94'); $('#a-price').hidden = !l;
   const r = l && g.results[l.id], bid = new Set(l?.bids.map(b => b[0]));
   for (const e of document.querySelectorAll('[data-pad]')) {   // touch a team only when something about it changed
     const c = e.dataset.pad, top = r ? r.team === c : l?.leader === c, passed = !!l?.passed.includes(c), out = !g.active.includes(c) || g.teams[c].squad.length >= 25, cash = money(g.teams[c].purse), now = [top, passed, out, bid.has(c), cash, !!r, person(L, c)].join(); if (e.state === now) continue; e.state = now;
-    e.classList.toggle('lead', top); e.classList.toggle('passed', passed); e.classList.toggle('out', out); e.classList.toggle('up', bid.has(c) && !passed); const who = e.querySelector('em'); if (who) { who.textContent = person(L, c) || 'Computer'; who.classList.toggle('bot', !person(L, c)); } if (e.lastChild.textContent !== cash) e.lastChild.textContent = cash; e.title = `${T[c].name}${person(L, c) && `, ${person(L, c)}`}${top ? (r ? ', bought him' : ', top bid') : passed ? ', passed' : ''}`;
+    e.classList.toggle('lead', top); e.classList.toggle('passed', passed); e.classList.toggle('out', out); e.classList.toggle('up', bid.has(c) && !passed); const who = e.querySelector('em'); if (who) { const n = person(L, c) || 'Computer'; if (who.textContent !== n) who.textContent = n; who.classList.toggle('bot', !person(L, c)); } if (e.lastChild.textContent !== cash) e.lastChild.textContent = cash; e.title = `${T[c].name}${person(L, c) && `, ${person(L, c)}`}${top ? (r ? ', bought him' : ', top bid') : passed ? ', passed' : ''}`;
   }
   clock();
 }
@@ -137,7 +137,7 @@ function clock() {                                           // the bar fills on
   const L = S.live, i = $('#a-clock i'), text = $('#a-going'); if (L && i) { const now = [L.clock.end, L.clock.bars, L.g.phase === 'sold', L.g.phase].join(); if (i.state === now && i.getAnimations().length) return; i.state = now; } hush(); if (!L || !i) return; i.getAnimations().forEach(a => a.cancel());
   const { ms, end, bars = 1 } = L.clock, left = ms ? Math.max(0, end - Date.now()) : 0, on = left > 0 && !['sold', 'ready'].includes(L.g.phase), bar = ms / bars, gone = on ? Math.max(0, (ms - left) / bar) : 0, sale = on && L.g.phase === 'bidding' && bars === 2;
   i.style.transform = 'scaleX(0)'; if (on) i.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: bar, iterationStart: gone, iterations: Math.max(.001, bars - gone) });
-  const say = n => { if (sale && n >= 1 && text.textContent !== 'Going twice') sound('call'); text.textContent = sale ? (n < 1 ? 'Going once' : 'Going twice') : ''; text.classList.toggle('last', sale && n >= 1); $('.deck').classList.toggle('hot', sale && n >= 1); }; say(gone);
+  const say = n => { if (sale && n >= 1 && text.textContent !== 'Going twice') sound('call'); const t = sale ? (n < 1 ? 'Going once' : 'Going twice') : ''; if (text.textContent !== t) text.textContent = t; text.classList.toggle('last', sale && n >= 1); $('.deck').classList.toggle('hot', sale && n >= 1); }; say(gone);
   if (sale && gone < .2) ticks.push(setTimeout(() => sound('call'), (.2 - gone) * bar));   // going once
   if (sale && gone < 1) goingT = setTimeout(() => say(1), (1 - gone) * bar);
 }

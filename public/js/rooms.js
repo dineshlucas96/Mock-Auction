@@ -24,7 +24,7 @@ function connect(me) {
     if (L) Object.assign(L, base); else L = { ...base, clock: { end: 0, ms: 0 }, counted: g.phase === 'done', send: a => R.send({ do: 'play', a }).catch(x => { L.sent = null; refresh(); toast(x.message); }), refresh, sync() { clearTimeout(syncT); syncT = setTimeout(() => R.send({ do: 'stars', ids: [...this.stars] }).catch(x => toast(x.message)), 200); }, startRound: () => R.send({ do: 'round' }).catch(x => toast(x.message)), close: () => leave(true) };
     S.live = L; const stay = ['auction', 'players', 'squad', 'teams', 'season', 'stars'].includes(view()); if (first && g.phase === 'ready') go('stars'); else if (first && !stay) go('auction'); else render(); first = false;
   });
-  on('more', d => { if (!L) return; if (d.n > L.g.log.length) return connect(me); d.log.slice(L.g.log.length - d.n).forEach(a => L.g.apply(a)); L.sent = null; if (L.stars.size) L.sync(); if (L.g.phase === 'done') finished(L); render(); });
+  on('more', d => { if (!L) return; if (d.n > L.g.log.length) return connect(me); d.log.slice(L.g.log.length - d.n).forEach(a => L.g.apply(a)); L.sent = null; if (L.stars.size) L.sync(); if (L.g.phase === 'done') finished(L); if (view() === 'auction') refresh(); else render(); });
   on('a', d => { if (!L || d.n <= L.g.log.length) return; if (d.n !== L.g.log.length + 1) return connect(me); L.g.apply(d.a); after(L, d.a); });
   on('clock', d => { if (L) { L.clock = { ms: d.total || d.ms, bars: d.bars, end: Date.now() + d.ms }; repaintClock(); } });
   mine.onerror = () => { if (es !== mine) return; const shut = mine.readyState === EventSource.CLOSED; mine.close(); clearTimeout(trying); trying = setTimeout(shut ? back : () => connect(me), shut ? 600 : Math.min(5000, 400 * 2 ** tries++)); };
@@ -42,7 +42,7 @@ document.addEventListener('visibilitychange', check); addEventListener('online',
 setInterval(() => { if (R.me) post({ ...R.me, do: 'here' }).catch(() => {}); }, 240000);
 function forget() { clearTimeout(trying); es?.close(); es = null; const me = R.me; R.lobby = null; R.keep = null; R.me = null; sessionStorage.removeItem(KEY); try { if (!me || kept(localStorage)?.key === me.key) localStorage.removeItem(KEY); } catch { /* private mode */ } }
 function leave(tell) { if (tell && R.me) post({ ...R.me, do: 'leave' }).catch(() => {}); forget(); }
-R.tickWait = () => { const e = $('#wait'); if (e && end) e.textContent = `${e.dataset.say || 'Starts in'} ${Math.max(0, Math.ceil((end - Date.now()) / 1000))} seconds`; }; setInterval(R.tickWait, 500);
+R.tickWait = () => { const e = $('#wait'); const t = end && `${e?.dataset.say || 'Starts in'} ${Math.max(0, Math.ceil((end - Date.now()) / 1000))} seconds`; if (e && t && e.textContent !== t) e.textContent = t; }; setInterval(R.tickWait, 500);
 // The screen of the step the room is in.
 const toStep = () => { const p = R.lobby?.phase; if (p === 'trade') return import('./market.js').then(m => { if (R.lobby?.phase === 'trade') m.openTrade('room'); }); go({ keep: 'mega', stars: 'stars', live: 'auction' }[p] || 'lobby'); };
 // Ready button, the host's way past people who are slow, and the countdown.

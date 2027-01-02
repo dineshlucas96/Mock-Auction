@@ -8,8 +8,8 @@ export function confetti(colors, n = 42) {
 }
 // The colours behind a player come from his photo: three averages from a tiny copy, painted as gradients. No live blur.
 const seen = new Map();
-export function tint(el) {
-  const src = el?.dataset.src; if (!src) return; const set = c => c && el.isConnected && ['a', 'b', 'c'].forEach((k, i) => el.style.setProperty('--' + k, c[i])); if (seen.has(src)) return set(seen.get(src));
+export function tint(el, src = el?.dataset.src) {             // without an element: work the colours out early
+  if (!src) return; const set = c => c && el?.isConnected && ['a', 'b', 'c'].forEach((k, i) => el.style.setProperty('--' + k, c[i])); if (seen.has(src)) return set(seen.get(src));
   const im = new Image(); im.src = src; im.decode().then(() => { const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); c.width = 3; c.height = 3; x.drawImage(im, 0, 0, 3, 3); const d = x.getImageData(0, 0, 3, 3).data, at = i => { const v = [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]], m = Math.max(...v, 1), k = Math.min(1.25, 190 / m); return `rgb(${v.map(n => Math.round(Math.min(255, n * k))).join(' ')})`; }; const r = [at(0), at(2), at(7)]; seen.set(src, r); set(r); }).catch(() => {});
 }
 export const idle = f => (window.requestIdleCallback || (g => setTimeout(() => g({ timeRemaining: () => 8 }), 30)))(f, { timeout: 600 });

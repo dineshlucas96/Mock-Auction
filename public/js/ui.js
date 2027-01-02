@@ -16,11 +16,25 @@ export function sheet(title, html) { const d = $('#sheet'); d.innerHTML = `<butt
 export const shut = () => { if ($('#sheet').open) $('#sheet').close(); };
 export const view = () => (location.hash.slice(1).split('/')[0]) || 'home';
 export const go = v => { if (view() === v) render(); else location.hash = v; };
+// Change only what is different. Elements stay in place, so nothing flashes, pictures do not load again and a tap is never lost.
+function patch(a, b) {
+  const want = [...b.childNodes];
+  want.forEach((n, i) => {
+    const o = a.childNodes[i]; if (!o) return a.append(n); if (o.nodeName !== n.nodeName || (o.id || '') !== (n.id || '')) return o.replaceWith(n);
+    if (o.nodeType !== 1) { if (o.data !== n.data) o.data = n.data; return; }
+    for (const { name } of [...o.attributes]) if (!n.hasAttribute(name)) o.removeAttribute(name);
+    for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
+    if (o.type === 'checkbox') o.checked = n.checked; patch(o, n);
+  });
+  while (a.childNodes.length > want.length) a.lastChild.remove();
+}
+export function morph(el, html) { const t = document.createElement('template'); t.innerHTML = html; patch(el, t.content); }
+const STEADY = new Set(['lobby', 'trade', 'mega']);          // screens that are drawn again while people use them
 let shown = '';
 export function render() {
   const v = views[view()] ? view() : 'home', el = document.activeElement?.id, scroll = scrollY;
   if (shown && shown !== v) views[shown].leave?.();
-  document.body.dataset.view = v; $('#main').innerHTML = views[v].html(); views[v].after?.();
+  document.body.dataset.view = v; if (shown === v) $('#main').classList.remove('enter'); if (shown === v && STEADY.has(v)) morph($('#main'), views[v].html()); else $('#main').innerHTML = views[v].html(); views[v].after?.();
   document.querySelectorAll('#nav a').forEach(a => a.hash === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (shown === v) { if (el) document.getElementById(el)?.focus({ preventScroll: true }); scrollTo(0, scroll); } else scrollTo(0, 0);
   if (shown !== v) { const m = $('#main'); m.classList.remove('enter'); requestAnimationFrame(() => m.classList.add('enter')); }
@@ -30,15 +44,17 @@ export const paddle = (c, cls = '', tag = 'span', attr = '', sub = '') => `<${ta
 export const colors = c => `--t:${T[c].color};--ti:${T[c].ink};--code:'${c}'`;
 export const kind = p => p.role === 'BOWL' ? (p.bowl === 'spin' ? 'Spinner' : 'Fast bowler') : ROLE[p.role];
 export const tags = p => `<span class="tag">${kind(p)}</span> <span class="tag ${p.os ? 'os' : ''}">${esc(p.country)}</span> ${p.capped ? '' : '<span class="tag">Uncapped</span>'}`;
-// A photo where one exists, otherwise a cheerful emoji character in the colours of his team. It is not a likeness: the head is picked from his name.
-export const photo = p => PHOTOS[p.name] && `players/${PHOTOS[p.name].f}`;
+// Countries with a picture of their own: all their players share it. Others have a photo where one exists, otherwise a cheerful emoji character in the colours of their team. It is not a likeness: the head is picked from his name.
+const COUNTRY = { India: 'INDIA', Australia: 'AUSTRALIA', England: 'ENGLAND', 'West Indies': 'WESTINDIES', 'South Africa': 'SOUTHAFRICA', 'New Zealand': 'NEWZEALAND', 'Sri Lanka': 'SRILANKA', Afghanistan: 'AFGHANISTAN', Bangladesh: 'BANGLADESH', Zimbabwe: 'ZIMBABWE' };  // files in emoji/
+export const photo = p => !COUNTRY[p.country] && PHOTOS[p.name] && `players/${PHOTOS[p.name].f}`;
 export const credits = PHOTOS;
 export function face(p, cls = '', code = p.prev) {
-  const src = photo(p); if (src) return `<img class="face ${cls}" src="${src}" alt="" width="360" height="440" loading="${cls ? 'eager' : 'lazy'}" decoding="async">`;
+  const src = photo(p); if (src) return `<img class="face ${cls}" src="${src}" alt="" width="360" height="440" loading="${cls ? 'eager' : 'lazy'}" decoding="${cls ? 'sync' : 'async'}">`;
   const heads = p.age && p.age < 22 ? [0, 2, 3, 5] : [0, 1, 2, 3, 4, 5], n = heads[Math.floor(hash(p.name, 'head') * heads.length)];   // no beards on teenagers
-  return `<img class="face emoji ${cls}" src="emoji/${T[code] ? code : 'NONE'}-${n}.webp" alt="" width="360" height="440" loading="${cls ? 'eager' : 'lazy'}" decoding="async">`;
+  return `<img class="face emoji ${cls}" src="emoji/${COUNTRY[p.country] || `${T[code] ? code : 'NONE'}-${n}`}.webp" alt="" width="360" height="440" loading="${cls ? 'eager' : 'lazy'}" decoding="${cls ? 'sync' : 'async'}">`;
 }
 export const facts = a => `<div class="facts">${a.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
 export const bars = (rows, max) => rows.map(([c, v, label, attr = '']) => `<${attr ? 'button' : 'div'} class="bar" ${attr}><b>${c}</b><span><i style="--c:${T[c].color};width:${Math.max(1, v / max * 100)}%"></i></span><span class="num">${label}</span></${attr ? 'button' : 'div'}>`).join('');
 export const GROUPS = [['BAT', 'Batters'], ['WK', 'Wicketkeepers'], ['PACE', 'Fast bowlers'], ['SPIN', 'Spinners'], ['AR', 'All-rounders']];
-export const squadList = (squad, code, extra = () => '') => GROUPS.map(([k, label]) => [label, squad.filter(p => need(p) === k).sort((a, b) => b.fee - a.fee)]).filter(g => g[1].length).map(([label, ps]) => `<h3 class="role">${label} <small>${ps.length}</small></h3><ul class="list">${ps.map(p => `<li>${face(p, '', code)}<span class="grow"><button class="link" data-do="player" data-id="${p.id}">${esc(p.name)}</button><br><small class="soft">${kind(p)}${p.os ? ', ' + esc(p.country) : ''}${p.how === 'rtm' ? ', right to match' : p.how === 'bought' ? ', bought' : p.how === 'kept' ? ', kept' : p.moved || p.how === 'traded' ? ', traded in' : ''}</small></span>${extra(p)}<b class="num">${money(p.fee)}</b></li>`).join('')}</ul>`).join('') || '<p class="soft">No players yet.</p>';
+// A squad as one column for each role: only names and prices, so a whole team fits on the screen.
+export const squadList = squad => `<div class="squad">${GROUPS.map(([k, label]) => [label, squad.filter(p => need(p) === k).sort((a, b) => b.fee - a.fee)]).filter(g => g[1].length).map(([label, ps]) => `<section><h3 class="role">${label} <small>${ps.length}</small></h3><ul>${ps.map(p => `<li><button class="link" data-do="player" data-id="${p.id}">${esc(p.name)}</button><b class="num">${money(p.fee)}</b></li>`).join('')}</ul></section>`).join('') || '<p class="soft">No players yet.</p>'}</div>`;

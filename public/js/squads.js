@@ -1,6 +1,6 @@
 // Browsing and results: teams, the player list with stars, my squad, badges and the share card.
 import D from './data.js'; import * as C from './core.js';
-import { $, CODES, T, bars, colors, credits, esc, face, facts, go, kind, on, paddle, render, sheet, squadList, store, tags, toast, view, views } from './ui.js';
+import { $, CODES, T, bars, colors, credits, esc, face, facts, go, kind, morph, on, paddle, render, sheet, squadList, store, tags, toast, view, views } from './ui.js';
 import { idle } from './fx.js'; import { S, allPlayers, liveLine, person, save } from './auction.js'; import { career } from './market.js';
 const { money } = C, year = () => S.live?.g.cfg.year || 2027;
 const baseSquads = Object.fromEntries(D.teams.map(t => [t.code, t])), staticIds = Object.fromEntries([...D.list, ...D.teams.flatMap(t => t.squad)].map(p => [p.id, p]));
@@ -9,7 +9,7 @@ views.teams = {
   html() {
     const g = S.live?.g, t = g ? g.teams[tab] : baseSquads[tab], sh = C.shape(t.squad), spent = C.sum(t.squad, p => p.fee);
     return `<div class="stack"><h1>Teams</h1><p class="soft">${g ? 'Squads as they stand in your game.' : 'Squads and purses before the 2027 auction.'}</p><div class="rack" role="group" aria-label="Team">${CODES.map(c => paddle(c, '', 'button', `id="tm-${c}" data-do="tab" data-c="${c}" aria-pressed="${c === tab}" aria-label="${T[c].name}"`)).join('')}</div>
-    <section class="band" style="${colors(tab)}"><h2>${T[tab].name}</h2>${facts([['Purse', money(t.purse)], ['Squad', `${t.squad.length}/25`], ['Overseas', `${C.overseas(t.squad)}/8`], ['Paid out', money(spent)]])}<small>Batters ${sh.BAT}, keepers ${sh.WK}, all-rounders ${sh.AR}, pace ${sh.PACE}, spin ${sh.SPIN}. Captain: ${esc(t.captain)}</small></section><section class="card">${squadList(t.squad, tab)}</section></div>`;
+    <section class="band" style="${colors(tab)}"><h2>${T[tab].name}</h2>${facts([['Purse', money(t.purse)], ['Squad', `${t.squad.length}/25`], ['Overseas', `${C.overseas(t.squad)}/8`], ['Paid out', money(spent)]])}<small>Batters ${sh.BAT}, keepers ${sh.WK}, all-rounders ${sh.AR}, pace ${sh.PACE}, spin ${sh.SPIN}. Captain: ${esc(t.captain)}</small></section><section class="card">${squadList(t.squad)}</section></div>`;
   }
 };
 let q = { text: '', role: '', from: '', only: false };
@@ -42,9 +42,9 @@ const coach = (g, me) => {
 };
 // Another team in one tap, without leaving the auction. The player on the block stays on top, because the auction does not wait.
 let peeked = null;
-const peekBody = () => { const g = S.live.g, t = g.teams[peeked], res = g.rtm[peeked]; return `${facts([['Purse', money(t.purse)], ['Squad', `${t.squad.length}/25`], ['Overseas', `${C.overseas(t.squad)}/8`], ...(res != null ? [['RTM cards', res]] : [])])}${squadList(t.squad, peeked)}`; };
+const peekBody = () => { const g = S.live.g, t = g.teams[peeked], res = g.rtm[peeked]; return `${facts([['Purse', money(t.purse)], ['Squad', `${t.squad.length}/25`], ['Overseas', `${C.overseas(t.squad)}/8`], ...(res != null ? [['RTM cards', res]] : [])])}${squadList(t.squad)}`; };
 function peek(c) { const g = S.live?.g; if (!g) return; peeked = c; sheet(`${T[c].name}${person(S.live, c) ? ` (${person(S.live, c)})` : ''}`, `<div class="peek"><div id="peek-live">${liveLine(S.live)}</div><div class="chips" role="group" aria-label="Team">${CODES.map(x => paddle(x, '', 'button', `data-do="peek" data-c="${x}" aria-pressed="${x === c}" aria-label="${T[x].name}"`)).join('')}</div><div id="peek-body">${peekBody()}</div></div>`); }
-addEventListener('action', () => { const e = $('#peek-live'); if (!e || !$('#sheet').open || !S.live) return; e.innerHTML = liveLine(S.live); if (S.live.g.phase === 'sold') $('#peek-body').innerHTML = peekBody(); });
+addEventListener('action', () => { const e = $('#peek-live'); if (!e || !$('#sheet').open || !S.live) return; morph(e, liveLine(S.live)); if (S.live.g.phase === 'sold') morph($('#peek-body'), peekBody()); });
 views.squad = {
   html() {
     const L = S.live; if (!L) return '<div class="card stack"><h2>No squad yet</h2><p>Your squad appears here as soon as an auction starts.</p><a class="btn go" href="#home">Choose a team</a></div>';
@@ -54,9 +54,9 @@ views.squad = {
     ${coach(g, L.me)}
     ${bad.length ? `<section class="card"><h3 class="bad">${done ? 'This squad breaks a rule' : 'Still to sort out'}</h3><p>${bad.join('. ')}.</p></section>` : done ? '<p class="good"><b>This squad meets every rule.</b></p>' : ''}
     ${done ? `<section class="card"><h2>Badges</h2><div class="grid two">${g.badges(L.me).map(([a, b]) => `<div><b>${a}</b><br><small class="soft">${b}</small></div>`).join('') || '<p>None this time.</p>'}</div></section>` : ''}
-    <div class="grid two" style="align-items:start"><section class="card"><h2>Full squad</h2>${squadList(t.squad, L.me)}</section><div class="stack">
+    <section class="card"><h2>Full squad</h2>${squadList(t.squad)}</section><div class="grid two" style="align-items:start">
     ${done && real ? `<section class="card"><h2>What ${L.me} really did</h2><p class="small soft">At the IPL auction on 16 December 2026.</p><ul class="list">${real.map(([n, p]) => `<li><span class="grow">${esc(n)}${mine.some(x => x.name === n) ? ' <span class="tag good">You too</span>' : ''}</span><b class="num">${money(p)}</b></li>`).join('')}</ul></section>` : ''}
-    <section class="card"><h2>Top buys in this game</h2><ul class="list">${top.map(([i, r]) => `<li><span class="grow">${esc(g.byId[i].name)}</span><span>${r.team}</span><b class="num">${money(r.price)}</b></li>`).join('') || '<li>Nobody sold yet.</li>'}</ul></section><section class="card"><h2>Spend by team</h2>${bars(spend.map(([c, n]) => [c, n, money(n)]), Math.max(1, spend[0][1]))}</section></div></div></div>`;
+    <section class="card"><h2>Top buys in this game</h2><ul class="list">${top.map(([i, r]) => `<li><span class="grow">${esc(g.byId[i].name)}</span><span>${r.team}</span><b class="num">${money(r.price)}</b></li>`).join('') || '<li>Nobody sold yet.</li>'}</ul></section><section class="card"><h2>Spend by team</h2>${bars(spend.map(([c, n]) => [c, n, money(n)]), Math.max(1, spend[0][1]))}</section></div></div>`;
   }
 };
 on({
