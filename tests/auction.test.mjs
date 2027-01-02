@@ -30,11 +30,12 @@ test('mega auctions finish with legal squads', () => {
   for (let s = 1; s <= 5; s++) { const cfg = C.megaConfig({ ...C.firstWorld(D), year: 2028 }, {}, s), g = play(cfg, 'm' + s); legal(g); rounds(g);
     const r = Object.values(g.results).filter(x => x.team), p = r.map(x => x.price).sort((a, b) => b - a); console.log(s, 'lots', cfg.lots.length, 'sold', r.length, 'rtm', r.filter(x => x.rtm).length, 'top', p.slice(0, 5).join(), 'left', Object.values(g.teams).map(t => t.purse).join(), 'kept', Object.values(g.cfg.start).map(t => t.squad.length).join()); }
 });
-test('computer teams stay within 5 crore of the last fee, or 10 and 2 crore without one', () => {
-  assert.deepEqual(C.aiRange({ prevFee: 1800, capped: true }), [1300, 2300]); assert.deepEqual(C.aiRange({ prevFee: 200 }), [0, 700]); assert.deepEqual(C.aiRange({ capped: true }), [0, 1000]); assert.deepEqual(C.aiRange({ capped: false }), [0, 200]);
+test('computer teams never pay more than the last fee, and buy what the squad lacks', () => {
+  assert.deepEqual([{ prevFee: 1800, capped: true, base: 200 }, { prevFee: 20, base: 30 }, { capped: true, base: 200 }, { capped: false, base: 30 }].map(C.aiCap), [1800, 30, 1000, 200]);
   const w = C.firstWorld(D);
   for (const [cfg, s] of [[C.miniConfig(w, 21), 'a'], [C.miniConfig(w, 22), 'b'], [C.megaConfig({ ...w, year: 2028 }, {}, 23), 'c'], [C.megaConfig({ ...w, year: 2028 }, {}, 24), 'd']]) { const g = play(cfg, s);
-    for (const [id, r] of Object.entries(g.results)) if (r.team) assert.ok(r.price <= C.aiRange(g.byId[id])[1], `${g.byId[id].name} went for ${r.price}`); }
+    for (const [id, r] of Object.entries(g.results)) if (r.team) assert.ok(r.price <= C.aiCap(g.byId[id]), `${g.byId[id].name} went for ${r.price}`);
+    for (const t of Object.values(g.teams)) { const had = C.shape(g.cfg.start[t.code].squad), has = C.shape(t.squad); for (const k in C.GUIDE) assert.ok(has[k] <= Math.max(had[k], C.GUIDE[k]) || t.squad.length <= 18, `${t.code} bought too many ${k}`); assert.ok(has.WK >= 2); } }
 });
 test('bidding rules', () => {
   const g = new Game(C.miniConfig(C.firstWorld(D), 3)); g.apply({ t: 'start' }); const base = g.player.base;

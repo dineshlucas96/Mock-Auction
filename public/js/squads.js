@@ -23,10 +23,17 @@ function rows() {
   const by = Map.groupBy ? Map.groupBy(hit, p => p.set) : hit.reduce((m, p) => m.set(p.set, [...(m.get(p.set) || []), p]), new Map());
   return sets.filter(s => by.has(s.code)).map(s => () => `<section class="card" data-set="${s.code}"><h3><small class="yel">Set ${sets.indexOf(s) + 1}</small> ${esc(s.label)}</h3><ul class="list">${by.get(s.code).map(playerRow).join('')}</ul></section>`);
 }
+const onNow = p => { const g = S.live?.g; return g?.lot?.id === p.id && ['bidding', 'rtm', 'raise', 'match'].includes(g.phase); };
+const status = p => { const r = S.live?.g.results[p.id]; return onNow(p) ? 'In auction now' : r?.team ? `${r.team} ${money(r.price)}` : r?.unsold ? 'Unsold' : r?.uncalled ? 'Not called' : ''; };
 export const playerRow = p => {
-  const L = S.live, g = L?.g, r = g?.results[p.id], st = g?.lot?.id === p.id && g.phase === 'bidding' ? 'On the block' : r?.team ? `${r.team} ${money(r.price)}` : r?.unsold ? 'Unsold' : r?.uncalled ? 'Not called' : '';
-  return `<li><button class="star" id="st-${p.id}" data-do="star" data-id="${p.id}" aria-pressed="${!!L?.stars.has(p.id)}" aria-label="Star ${esc(p.name)}">★</button>${face(p)}<span class="grow"><button class="link" data-do="player" data-id="${p.id}">${esc(p.name)}</button><br><small class="soft">${kind(p)}, ${esc(p.country)}${p.age ? ', ' + p.age : ''}${p.prev ? ', was ' + p.prev : ''}</small></span><span class="end"><b class="num">${money(p.base)}</b>${st ? `<small>${st}</small>` : ''}</span></li>`;
+  const L = S.live, st = status(p);
+  return `<li data-p="${p.id}" class="${onNow(p) ? 'now' : ''}"><button class="star" id="st-${p.id}" data-do="star" data-id="${p.id}" aria-pressed="${!!L?.stars.has(p.id)}" aria-label="Star ${esc(p.name)}">★</button>${face(p)}<span class="grow"><button class="link" data-do="player" data-id="${p.id}">${esc(p.name)}</button><br><small class="soft">${kind(p)}, ${esc(p.country)}${p.age ? ', ' + p.age : ''}${p.prev ? ', was ' + p.prev : ''}</small></span><span class="end"><b class="num">${money(p.base)}</b><small class="st">${st}</small></span></li>`;
 };
+// The auction goes on while the list is open: the gold card and the results follow it.
+addEventListener('action', () => {
+  const g = S.live?.g; if (!g || !['players', 'stars'].includes(view())) return;
+  for (const e of document.querySelectorAll('li[data-p]')) { const p = g.byId[e.dataset.p]; if (!p) continue; const t = status(p), s = e.querySelector('.st'); if (s.textContent !== t) s.textContent = t; e.classList.toggle('now', onNow(p)); }
+});
 let fillId = 0;
 function fill() {                                            // the first sets at once, the others while the page is idle
   const box = $('#rows'), all = rows(), id = ++fillId, few = innerWidth < 861 ? 1 : 3; box.innerHTML = all.slice(0, few).map(f => f()).join(''); let i = few;
