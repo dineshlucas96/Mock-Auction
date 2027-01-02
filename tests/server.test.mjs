@@ -44,6 +44,13 @@ test('fast mode, then trades, then the star window, then the bidding', { timeout
   r.act(a, { do: 'ready' }); assert.equal(r.step, 'stars'); r.leave(b); assert.equal(r.step, 'live'); no(() => r.act(a, { do: 'start' })); r.close();
   const m = new Room('mega', false), c = m.join('Cy'); m.timed = () => {}; m.act(c, { do: 'start' }); m.act(c, { do: 'ready' }); assert.equal(m.step, 'keep'); m.act(c, { do: 'keep', ids: [] }); assert.equal(m.step, 'stars'); assert.equal(m.game.cfg.fast, false); m.close();
 });
+test('after a lost connection only the missed actions are sent', { timeout: 20000 }, async () => {
+  const a = await post({ do: 'create', mode: 'mini', name: 'Ann' }), A = await phone(a); await until(() => A.lobby); await post({ do: 'start', ...a }); await A.done; const all = A.g.log, got = [], ask = async have => { got.length = 0; const stop = await listen({ ...a, key: `${a.key}&have=${have}` }, (t, d) => got.push([t, d])); await until(() => got.some(x => ['game', 'more'].includes(x[0]))); stop(); return got.find(x => ['game', 'more'].includes(x[0])); };
+  const [t, d] = await ask(all.length - 3); assert.equal(t, 'more'); assert.deepEqual(d, { n: all.length - 3, log: all.slice(-3) }); assert.equal((await ask(all.length + 5))[0], 'game'); assert.equal((await ask('x'))[0], 'game'); A.stop();
+});
+test('unchanged files are not sent twice', async () => {
+  const r = await fetch(at + '/js/core.js'), again = await fetch(at + '/js/core.js', { headers: { 'if-none-match': r.headers.get('etag') } }); assert.equal(again.status, 304); assert.equal((await again.text()).length, 0); assert.match((await fetch(at + '/players/akash-deep.webp')).headers.get('cache-control'), /max-age=86400/); assert.equal((await fetch(at + '/js')).status, 404);
+});
 // Small batches: hundreds of connections at one instant make the test client itself time out. Up to 500 requests, because the count resets every 10 seconds.
 test('visitors behind a proxy each have their own request limit', async () => {
   const hit = ip => fetch(at + '/api', { method: 'POST', body: '{"do":"x"}', headers: { 'x-forwarded-for': '9.9.9.9, ' + ip } }).then(r => r.status); let limited = false; for (let i = 0; i < 25 && !limited; i++) limited = (await Promise.all(Array.from({ length: 20 }, () => hit('1.2.3.4')))).includes(429); assert.ok(limited); assert.equal(await hit('5.6.7.8'), 400);

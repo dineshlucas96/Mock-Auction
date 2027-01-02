@@ -1,5 +1,5 @@
 // Small helpers shared by every screen: templates, storage, sheet, toast, routing.
-import D from './data.js'; import PHOTOS from './photos.js'; import { hash, money, ROLE } from './core.js';
+import D from './data.js'; import PHOTOS from './photos.js'; import { hash, money, need, ROLE } from './core.js';
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const T = Object.fromEntries(D.teams.map(t => [t.code, t]));
@@ -40,5 +40,5 @@ export function face(p, cls = '', code = p.prev) {
 }
 export const facts = a => `<div class="facts">${a.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
 export const bars = (rows, max) => rows.map(([c, v, label, attr = '']) => `<${attr ? 'button' : 'div'} class="bar" ${attr}><b>${c}</b><span><i style="--c:${T[c].color};width:${Math.max(1, v / max * 100)}%"></i></span><span class="num">${label}</span></${attr ? 'button' : 'div'}>`).join('');
-const order = { WK: 0, BAT: 1, AR: 2, BOWL: 3 };
-export const squadList = (squad, code, extra = () => '') => `<ul class="list">${squad.slice().sort((a, b) => order[a.role] - order[b.role] || b.fee - a.fee).map(p => `<li>${face(p, '', code)}<span class="grow"><button class="link" data-do="player" data-id="${p.id}">${esc(p.name)}</button><br><small class="soft">${kind(p)}${p.os ? ', ' + esc(p.country) : ''}${p.how === 'rtm' ? ', right to match' : p.how === 'bought' ? ', bought' : p.how === 'kept' ? ', kept' : p.moved || p.how === 'traded' ? ', traded in' : ''}</small></span>${extra(p)}<b class="num">${money(p.fee)}</b></li>`).join('')}</ul>`;
+export const GROUPS = [['BAT', 'Batters'], ['WK', 'Wicketkeepers'], ['PACE', 'Fast bowlers'], ['SPIN', 'Spinners'], ['AR', 'All-rounders']];
+export const squadList = (squad, code, extra = () => '') => GROUPS.map(([k, label]) => [label, squad.filter(p => need(p) === k).sort((a, b) => b.fee - a.fee)]).filter(g => g[1].length).map(([label, ps]) => `<h3 class="role">${label} <small>${ps.length}</small></h3><ul class="list">${ps.map(p => `<li>${face(p, '', code)}<span class="grow"><button class="link" data-do="player" data-id="${p.id}">${esc(p.name)}</button><br><small class="soft">${kind(p)}${p.os ? ', ' + esc(p.country) : ''}${p.how === 'rtm' ? ', right to match' : p.how === 'bought' ? ', bought' : p.how === 'kept' ? ', kept' : p.moved || p.how === 'traded' ? ', traded in' : ''}</small></span>${extra(p)}<b class="num">${money(p.fee)}</b></li>`).join('')}</ul>`).join('') || '<p class="soft">No players yet.</p>';

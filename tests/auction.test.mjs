@@ -66,3 +66,15 @@ test('career runs 2027 to 2029', () => {
     g = play(C.megaConfig(w, {}, k + 10), 'd' + k); legal(g); w = C.nextWorld(g); assert.equal(w.kind, 'mini'); assert.equal(w.year, 2029);
     g = play(C.miniConfig(C.releaseWorld(w, 'RR', C.autoRelease(w.teams.RR, k), k + 20), k + 20), 'e' + k); legal(g); }
 });
+test('keeping five costs the price of the slot and nothing else', () => {
+  const t = C.firstWorld(D).teams.MI, capped = t.squad.filter(p => p.capped).slice(0, 5), b = C.keepBill(t, capped.map(p => p.id)); assert.deepEqual(b.kept.map(k => k.price), [1800, 1400, 1100, 1800, 1400]); assert.equal(b.purse, 15000 - 7500); assert.equal(b.rtm, 1);
+  const un = Object.values(C.firstWorld(D).teams).find(x => x.squad.some(p => !p.capped)), p = un.squad.find(x => !x.capped), q = un.squad.find(x => x.capped); assert.deepEqual(C.keepBill(un, [p.id, q.id]).kept.map(k => k.price), [400, 1800]);
+});
+test('the assistant counts what a squad still needs', () => {
+  const g = new Game(C.miniConfig(C.firstWorld(D), 3)), t = g.teams.CSK, spin = t.squad.concat(g.cfg.lots).filter(p => C.need(p) === 'SPIN'); t.squad = [...t.squad.filter(p => C.need(p) !== 'SPIN'), spin[0]].slice(-15);
+  const n = C.advice(g, 'CSK').needs.find(x => x.k === 'SPIN'); assert.equal(n.have, 1); assert.equal(n.buy, 2); assert.equal(n.names.length, 3); assert.ok(n.names.every(p => C.need(p) === 'SPIN' && !C.blocked(t, p, p.base)));
+});
+test('online, a bid sent in the last moment still counts', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); const g = new Game(C.miniConfig(C.firstWorld(D), 3)), shown = [], d = new Driver(g, { seed: 'q', humans: ['LSG', 'MI'], lag: 600, onClock: ms => shown.push(ms) }); d.minds.bidder = () => null;
+  d.act({ t: 'start' }); d.act({ t: 'bid', team: 'LSG' }); assert.equal(shown.at(-1), 10000); t.mock.timers.tick(10500); assert.equal(g.phase, 'bidding'); d.act({ t: 'bid', team: 'MI' }); t.mock.timers.tick(10600); assert.equal(g.results[g.lot.id].team, 'MI'); d.stop();
+});

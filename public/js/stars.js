@@ -1,7 +1,6 @@
 // The star window: everyone outside the first 128. Starred players come up in the accelerated round. Opens before the bidding in a room.
-import * as C from './core.js'; import { $, on, esc, render, view, views } from './ui.js';
+import * as C from './core.js'; import { $, GROUPS, on, esc, render, view, views } from './ui.js';
 import { S } from './auction.js'; import { R } from './rooms.js'; import { retained } from './market.js'; import { playerRow } from './squads.js';
-const GROUPS = [['BAT', 'Batters'], ['WK', 'Wicketkeepers'], ['AR', 'All-rounders'], ['PACE', 'Fast bowlers'], ['SPIN', 'Spinners']];
 let tab = 'pick', text = '', role = '', mine = false;
 function bar() {
   const L = S.live, g = L.g, n = g.rest.filter(i => L.stars.has(i)).length, ready = g.phase === 'ready';

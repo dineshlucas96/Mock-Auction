@@ -52,8 +52,8 @@ export class Minds {                                         // what each comput
 export const CLOCK = 5000, QUICK = 1300;                    // one bar, and one bar when no person is still in
 export class Driver {
   // humans: list of team codes played by people. onAction(action) runs after every step.
-  constructor(game, { seed, humans = [], room = false, onAction = () => {}, onClock = () => {}, speed = 1 }) {
-    Object.assign(this, { game, humans, room, onAction, onClock, speed, away: new Set(), stars: new Set(), timer: null });
+  constructor(game, { seed, humans = [], room = false, onAction = () => {}, onClock = () => {}, speed = 1, lag = 0 }) {
+    Object.assign(this, { game, humans, room, onAction, onClock, speed, lag, away: new Set(), stars: new Set(), timer: null });
     this.minds = new Minds(game, seed); this.seed = seed;
   }
   stop() { clearTimeout(this.timer); this.timer = null; }
@@ -96,7 +96,7 @@ export class Driver {
   tick() {                                                   // schedule the next automatic step
     this.stop();
     const p = this.plan(); if (!p) return this.onClock(0);
-    const ms = p[1] / this.speed, g = this.game;
+    const g = this.game, wait = this.lag && g.phase === 'bidding' && this.live() ? (p[0].t === 'hammer' ? this.lag : this.lag / 2) : 0, ms = p[1] / this.speed + wait;   // online, a bid needs a moment to travel: the hammer waits a little longer than the bar shows
     // People see the full clock; a computer bid simply lands before it runs out.
     const [bar, n] = g.phase === 'bidding' ? this.bars() : [p[1], 1]; this.onClock(bar * n / this.speed, n);
     this.timer = setTimeout(() => {

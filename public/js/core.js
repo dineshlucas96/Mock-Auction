@@ -130,30 +130,21 @@ export function offersFor(world, mode, code, seed, deals) {  // two computer tea
   return out;
 }
 
-// ---- Mega Auction: keep up to five ----
-export const ask = p => roundStep(worth(p) * (.88 + .3 * hash(p.name, 'ask')));
-export const settleAt = p => ask(p) - (hash(p.name, 'settle') > .5 ? 200 : 300);
-export function talk(p, offer) {                            // one offer: signs, names a last price, or walks out
-  if (offer >= Math.max(RULES.uncappedKeep, settleAt(p))) return { ans: 'signs', price: offer };
-  return offer >= ask(p) * .72 ? { ans: 'last', price: ask(p) } : { ans: 'walks' };
-}
-export function keepBill(team, ids, agreed = {}) {
+// ---- Mega Auction: keep up to five, at the fixed price of each slot ----
+export const ask = p => roundStep(worth(p) * (.88 + .3 * hash(p.name, 'ask')));   // what a player traded in before a Mega Auction costs
+export function keepBill(team, ids) {
   let slot = 0;
-  const kept = ids.map(id => team.squad.find(p => p.id === id)).filter(Boolean).map(p => {
-    const floor = p.capped ? RULES.slabs[slot++] ?? 1800 : RULES.uncappedKeep;
-    return { p, slot: floor, price: Math.max(floor, agreed[p.id] ?? ask(p)) };
-  });
+  const kept = ids.map(id => team.squad.find(p => p.id === id)).filter(Boolean).map(p => ({ p, price: p.capped ? RULES.slabs[slot++] ?? 1800 : RULES.uncappedKeep }));
   const stay = team.squad.filter(p => p.moved).map(p => ({ p, price: Math.max(RULES.uncappedKeep, ask(p)) }));
   const purse = RULES.megaPurse + (team.cash || 0) - sum(kept, k => k.price) - sum(stay, k => k.price);
   return { kept, stay, purse, rtm: RULES.keepPlusRtm - kept.length };
 }
-export function checkKeep(team, ids, agreed = {}) {
+export function checkKeep(team, ids) {
   if (!Array.isArray(ids) || ids.length > RULES.maxKeep || new Set(ids).size !== ids.length) return 'Keep five players at most';
   const ps = ids.map(id => team.squad.find(p => p.id === id));
   if (ps.some(p => !p || p.moved)) return 'You cannot keep that player';
   if (ps.filter(p => !p.capped).length > RULES.maxUncappedKeep) return 'Two uncapped players at most';
-  if (ps.some(p => agreed[p.id] != null && !(agreed[p.id] >= settleAt(p)))) return 'That price was never agreed';
-  const b = keepBill(team, ids, agreed);
+  const b = keepBill(team, ids);
   if (b.purse < RULES.minBase * (RULES.minSquad - ids.length - b.stay.length)) return 'Your purse cannot cover that';
   return null;
 }
@@ -167,6 +158,15 @@ export function autoKeep(team, seed) {
     if (v * 1.2 >= price && keepBill(team, next).purse >= 6500) ids = next;
   }
   return ids;
+}
+
+// What a squad still needs: how many more of each role, and the best three who can still come up.
+export const WANT = { BAT: 6, WK: 2, AR: 4, PACE: 6, SPIN: 3 };
+export function advice(g, code) {
+  const t = g.teams[code], have = shape(t.squad), places = RULES.maxSquad - t.squad.length; if (g.phase === 'done' || places <= 0) return null;
+  const pool = [...new Set([...g.queue.slice(g.pos + 1), ...g.rest, ...(g.round === 'final' ? [] : g.unsold)])].map(id => g.byId[id]).filter(p => !blocked(t, p, p.base)).sort((a, b) => worth(b) - worth(a));
+  const needs = Object.keys(WANT).map(k => ({ k, have: have[k], buy: Math.max(0, WANT[k] - have[k]) })).filter(n => n.buy).sort((a, b) => b.buy / WANT[b.k] - a.buy / WANT[a.k]).map(n => ({ ...n, names: pool.filter(p => need(p) === n.k).slice(0, 3) }));
+  return { needs, places, os: RULES.maxOverseas - overseas(t.squad), to18: Math.max(0, RULES.minSquad - t.squad.length), each: Math.floor(t.purse / Math.max(1, sum(needs, n => n.buy), RULES.minSquad - t.squad.length)) };
 }
 
 // ---- Game configs: everything the engine needs, as plain JSON ----
@@ -189,10 +189,10 @@ export const baseFor = p => p.base ?? (p.capped ? (worth(p) > 600 ? 200 : worth(
 const release = (p, code) => ({ ...p, prev: code, prevFee: p.fee, base: baseFor(p) });
 const signed = (k, how) => ({ ...k.p, fee: k.price, how });
 
-export function megaConfig(world, keeps, seed, extra = {}) { // keeps: {code: {ids, agreed}}
+export function megaConfig(world, keeps, seed, extra = {}) { // keeps: {code: {ids}}
   const teams = {}, rtm = {}, out = [];
   for (const t of Object.values(world.teams)) {
-    const k = keeps[t.code] || { ids: autoKeep(t, seed) }, b = keepBill(t, k.ids, k.agreed);
+    const k = keeps[t.code] || { ids: autoKeep(t, seed) }, b = keepBill(t, k.ids);
     teams[t.code] = { ...t, purse: b.purse, squad: [...b.kept.map(x => signed(x, 'kept')), ...b.stay.map(x => signed(x, 'traded'))] };
     rtm[t.code] = b.rtm;
     out.push(...t.squad.filter(p => !p.moved && !k.ids.includes(p.id)).map(p => release(p, t.code)));

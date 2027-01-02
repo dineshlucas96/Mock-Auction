@@ -1,16 +1,17 @@
 // Friend rooms and online games. The server keeps the clock and the order of bids; each device replays them.
 import D from './data.js'; import * as C from './core.js'; import { Game } from './engine.js';
 import { $, CODES, T, esc, go, on, paddle, render, sheet, shut, store, forgetGame, toast, view, views } from './ui.js';
-import { S, after, repaintClock, stopLive } from './auction.js';
+import { S, after, finished, refresh, repaintClock, stopLive } from './auction.js';
 const post = async b => { let r; try { r = await fetch('api', { method: 'POST', body: JSON.stringify(b) }); } catch { throw Object.assign(new Error('The server cannot be reached'), { net: true }); } const j = await r.json().catch(() => ({ error: 'Rooms need the game server' })); if (!r.ok) throw new Error(j.error); return j; };
 export const R = { lobby: null, me: null, keep: null, base() { const w = C.firstWorld(D); if (this.lobby?.mode === 'mega') w.year = 2028; return w; }, send: b => post({ ...R.me, ...b }) };
-let syncT, es, end = 0, heard = 0, trying = null;
+let tries = 0, syncT, es, end = 0, heard = 0, trying = null;
 const KEY = 'pu.room', remember = me => { sessionStorage.setItem(KEY, JSON.stringify(me)); try { localStorage.setItem(KEY, JSON.stringify(me)); } catch { /* private mode: a refresh still works */ } };
 const kept = box => { try { return JSON.parse(box.getItem(KEY)); } catch { return null; } };
 // Opens the stream for my seat. Called for a new room, after a refresh, and whenever the connection was lost: the seat stays mine.
 function connect(me) {
-  clearTimeout(trying); es?.close(); R.me = me; remember(me); const mine = es = new EventSource(`api/stream?${new URLSearchParams(me)}`); heard = Date.now();
-  let L = S.live?.kind === 'room' && S.live.code === me.code ? S.live : null, first = !L; const on = (t, f) => mine.addEventListener(t, e => { if (es !== mine) return; heard = Date.now(); f(JSON.parse(e.data)); });
+  clearTimeout(trying); es?.close(); R.me = me; remember(me); let L = S.live?.kind === 'room' && S.live.code === me.code ? S.live : null, first = !L;
+  const mine = es = new EventSource(`api/stream?${new URLSearchParams(L ? { ...me, have: L.g.log.length } : me)}`); heard = Date.now();   // after a lost connection only the missed actions are sent
+  const on = (t, f) => mine.addEventListener(t, e => { if (es !== mine) return; heard = Date.now(); tries = 0; f(JSON.parse(e.data)); });
   on('beat', () => {});
   on('lobby', d => {
     const was = R.lobby?.phase; R.lobby = d; end = d.ms != null ? Date.now() + d.ms : 0; if (L) L.host = d.seats.find(s => s.id === d.me)?.host;
@@ -19,12 +20,13 @@ function connect(me) {
   on('game', d => {
     const seat = R.lobby?.seats.find(s => s.id === R.lobby.me); if (!seat) return; if (S.live && S.live !== L) stopLive();
     const g = new Game(d.cfg, d.log), base = { kind: 'room', code: me.code, g, me: seat.team, stars: new Set(R.lobby.stars), host: seat.host };
-    if (L) Object.assign(L, base); else L = { ...base, clock: { end: 0, ms: 0 }, counted: g.phase === 'done', send: a => R.send({ do: 'play', a }).catch(x => toast(x.message)), sync() { clearTimeout(syncT); syncT = setTimeout(() => R.send({ do: 'stars', ids: [...this.stars] }).catch(x => toast(x.message)), 200); }, startRound: () => R.send({ do: 'round' }).catch(x => toast(x.message)), close: () => leave(true) };
+    if (L) Object.assign(L, base); else L = { ...base, clock: { end: 0, ms: 0 }, counted: g.phase === 'done', send: a => R.send({ do: 'play', a }).catch(x => { L.sent = null; refresh(); toast(x.message); }), refresh, sync() { clearTimeout(syncT); syncT = setTimeout(() => R.send({ do: 'stars', ids: [...this.stars] }).catch(x => toast(x.message)), 200); }, startRound: () => R.send({ do: 'round' }).catch(x => toast(x.message)), close: () => leave(true) };
     S.live = L; const stay = ['auction', 'players', 'squad', 'teams', 'season', 'stars'].includes(view()); if (first && g.phase === 'ready') go('stars'); else if (first && !stay) go('auction'); else render(); first = false;
   });
+  on('more', d => { if (!L) return; if (d.n > L.g.log.length) return connect(me); d.log.slice(L.g.log.length - d.n).forEach(a => L.g.apply(a)); L.sent = null; if (L.stars.size) L.sync(); if (L.g.phase === 'done') finished(L); render(); });
   on('a', d => { if (!L || d.n <= L.g.log.length) return; if (d.n !== L.g.log.length + 1) return connect(me); L.g.apply(d.a); after(L, d.a); });
   on('clock', d => { if (L) { L.clock = { ms: d.total || d.ms, bars: d.bars, end: Date.now() + d.ms }; repaintClock(); } });
-  mine.onerror = () => { if (es === mine && mine.readyState === EventSource.CLOSED) trying = setTimeout(back, 600); };
+  mine.onerror = () => { if (es !== mine) return; const shut = mine.readyState === EventSource.CLOSED; mine.close(); clearTimeout(trying); trying = setTimeout(shut ? back : () => connect(me), shut ? 600 : Math.min(5000, 400 * 2 ** tries++)); };
 }
 // Come back to my seat. Only the server can say that the room is gone; a bad connection just means trying again.
 async function back() {
@@ -32,7 +34,7 @@ async function back() {
   try { await post({ ...me, do: 'here' }); if (R.me === me) connect(me); }
   catch (x) { if (R.me !== me) return; if (x.net) { trying = setTimeout(back, 2500); return; } const done = S.live?.g.phase === 'done'; forget(); if (!done) { if (S.live?.kind === 'room') S.live = null; toast('That room has closed'); go('home'); } }
 }
-const check = () => { if (R.me && !document.hidden && (es?.readyState !== EventSource.OPEN || Date.now() - heard > 20000)) back(); };
+const check = () => { if (R.me && !document.hidden && (es?.readyState !== EventSource.OPEN || Date.now() - heard > 20000)) connect(R.me); };
 addEventListener('solo', () => { if (R.me && S.live?.kind !== 'room') leave(true); });   // a solo game gives up a seat in a waiting room
 document.addEventListener('visibilitychange', check); addEventListener('online', check); addEventListener('focus', check); setInterval(check, 10000);
 // Free hosts stop an app that gets no requests for a while, and listening to a room is not a request. So say hello now and then.

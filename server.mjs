@@ -51,7 +51,7 @@ export class Room {
     const extra = { fast: this.fast, ...this.idle ? { idle: codes.filter(c => !this.seats.some(s => s.team === c)) } : {} };
     const cfg = this.mode === 'mega' ? C.megaConfig(this.world, this.keeps, this.seed, extra) : C.miniConfig(this.world, this.seed, extra);
     this.game = new Game(cfg); this.phase = 'live'; this.timed(120000, () => this.open()); this.lobby(); this.all('game', { cfg, log: [] });
-    this.drv = new Driver(this.game, { seed: this.mind, humans: this.humans(), room: true, speed: SPEED * (this.fast ? 2 : 1),
+    this.drv = new Driver(this.game, { seed: this.mind, humans: this.humans(), room: true, speed: SPEED * (this.fast ? 2 : 1), lag: 600 / SPEED,
       onAction: a => { this.touched = Date.now(); this.all('a', { n: this.game.log.length, a }); }, onClock: (ms, bars = 1) => { this.clock = { ms, bars, at: Date.now() }; this.all('clock', { ms, bars }); } });
     this.drv.stars = this.stars(); this.crowd();
   }
@@ -85,7 +85,7 @@ export class Room {
         const r = C.judge(w, this.mode, d, this.seed); if (r.ans === 'yes') { this.deals.push(d); this.lobby(); } else this.strikes[k] = (this.strikes[k] || 0) + 1; return r;
       }
       case 'answer': { trading(); const o = this.offers.find(x => x.id === b.id && x.b === seat.team) || fail('That offer is gone'); const { id, ...d } = o; if (b.yes) { const why = C.checkDeal(this.world, this.mode, d, this.deals); if (why) { this.offers = this.offers.filter(x => x !== o); this.lobby(); fail(why); } this.deals.push(d); } this.offers = this.offers.filter(x => x !== o); return this.lobby(); }
-      case 'keep': { if (this.phase !== 'keep') fail('Not now'); const agreed = {}; for (const [k, v] of Object.entries(b.agreed || {}).slice(0, 5)) if (Number.isInteger(v)) agreed[k] = v; const why = C.checkKeep(this.world.teams[seat.team], ids(b.ids, 5), agreed); if (why) fail(why); this.keeps[seat.team] = { ids: b.ids, agreed }; this.lobby(); if (this.humans().every(t => this.keeps[t])) this.play(); return; }
+      case 'keep': { if (this.phase !== 'keep') fail('Not now'); const why = C.checkKeep(this.world.teams[seat.team], ids(b.ids, 5)); if (why) fail(why); this.keeps[seat.team] = { ids: b.ids }; this.lobby(); if (this.humans().every(t => this.keeps[t])) this.play(); return; }
       case 'stars': seat.stars = ids(b.ids, 600); if (this.drv) this.drv.stars = this.stars(); return;
       case 'round': host(); if (this.game?.phase !== 'break') fail('Not now'); return this.drv.act(this.drv.roundAction());
       case 'play': {
@@ -139,7 +139,8 @@ export const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
     s.streams.add(res); r.returned(s);
     r.lobby();                                               // the lobby first: it tells the page which team is yours
-    if (r.game) { res.write(`event: game\ndata: ${JSON.stringify({ cfg: r.game.cfg, log: r.game.log })}\n\n`); if (r.clock) res.write(`event: clock\ndata: ${JSON.stringify({ ms: Math.max(0, r.clock.ms - (Date.now() - r.clock.at)), total: r.clock.ms, bars: r.clock.bars })}\n\n`); }
+    const have = url.searchParams.get('have'), n = have === null ? -1 : +have;   // a phone that was away for a moment already knows the first n actions
+    if (r.game) { const all = r.game.log; res.write(Number.isInteger(n) && n >= 0 && n <= all.length ? `event: more\ndata: ${JSON.stringify({ n, log: all.slice(n) })}\n\n` : `event: game\ndata: ${JSON.stringify({ cfg: r.game.cfg, log: all })}\n\n`); if (r.clock) res.write(`event: clock\ndata: ${JSON.stringify({ ms: Math.max(0, r.clock.ms - (Date.now() - r.clock.at)), total: r.clock.ms, bars: r.clock.bars })}\n\n`); }
     req.on('close', () => { s.streams.delete(res); if (!s.streams.size && rooms.has(r.code) && r.seats.includes(s) && !s.gone) r.dropped(s); });
     return;
   }
@@ -147,6 +148,12 @@ export const server = http.createServer((req, res) => {
   let file; try { file = path.join(PUB, path.normalize(decodeURIComponent(url.pathname))); } catch { return json(400, { error: 'Bad address' }); }
   if (file !== PUB && !file.startsWith(PUB + path.sep)) return json(404, { error: 'Not found' });
   if (url.pathname.endsWith('/')) file = path.join(file, 'index.html');
-  fs.readFile(file, (e, buf) => { if (e) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); } res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' }); res.end(req.method === 'HEAD' ? undefined : buf); });
+  const lost = () => { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found'); };
+  // Pictures, fonts and sounds stay on the phone for a day. Code is checked each time, but sent again only when it changed.
+  fs.stat(file, (e, st) => {
+    if (e || !st.isFile()) return lost(); const ext = path.extname(file), tag = `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`, head = { ETag: tag, 'Cache-Control': /webp|png|svg|woff2|wav/.test(ext) ? 'public, max-age=86400, stale-while-revalidate=604800' : 'no-cache' };
+    if (String(req.headers['if-none-match'] || '').split(/,\s*/).includes(tag)) { res.writeHead(304, head); return res.end(); }
+    fs.readFile(file, (e, buf) => { if (e) return lost(); res.writeHead(200, { ...head, 'Content-Type': TYPES[ext] || 'application/octet-stream' }); res.end(req.method === 'HEAD' ? undefined : buf); });
+  });
 });
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) server.listen(PORT, () => console.log(`ஏலம் வீடு is running at http://localhost:${PORT}`));
