@@ -1,7 +1,7 @@
 // Browsing and results: teams, the player list with stars, my squad, badges and the share card.
 import D from './data.js'; import * as C from './core.js';
 import { $, CODES, T, bars, colors, credits, esc, face, facts, go, kind, on, paddle, render, sheet, squadList, store, tags, toast, view, views } from './ui.js';
-import { idle } from './fx.js'; import { S, allPlayers, liveLine, save } from './auction.js'; import { career } from './market.js';
+import { idle } from './fx.js'; import { S, allPlayers, liveLine, person, save } from './auction.js'; import { career } from './market.js';
 const { money } = C, year = () => S.live?.g.cfg.year || 2027;
 const baseSquads = Object.fromEntries(D.teams.map(t => [t.code, t])), staticIds = Object.fromEntries([...D.list, ...D.teams.flatMap(t => t.squad)].map(p => [p.id, p]));
 let tab = 'CSK';
@@ -43,7 +43,7 @@ const coach = (g, me) => {
 // Another team in one tap, without leaving the auction. The player on the block stays on top, because the auction does not wait.
 let peeked = null;
 const peekBody = () => { const g = S.live.g, t = g.teams[peeked], res = g.rtm[peeked]; return `${facts([['Purse', money(t.purse)], ['Squad', `${t.squad.length}/25`], ['Overseas', `${C.overseas(t.squad)}/8`], ...(res != null ? [['RTM cards', res]] : [])])}${squadList(t.squad, peeked)}`; };
-function peek(c) { const g = S.live?.g; if (!g) return; peeked = c; sheet(T[c].name, `<div class="peek"><div id="peek-live">${liveLine(S.live)}</div><div class="chips" role="group" aria-label="Team">${CODES.map(x => paddle(x, '', 'button', `data-do="peek" data-c="${x}" aria-pressed="${x === c}" aria-label="${T[x].name}"`)).join('')}</div><div id="peek-body">${peekBody()}</div></div>`); }
+function peek(c) { const g = S.live?.g; if (!g) return; peeked = c; sheet(`${T[c].name}${person(S.live, c) ? ` (${person(S.live, c)})` : ''}`, `<div class="peek"><div id="peek-live">${liveLine(S.live)}</div><div class="chips" role="group" aria-label="Team">${CODES.map(x => paddle(x, '', 'button', `data-do="peek" data-c="${x}" aria-pressed="${x === c}" aria-label="${T[x].name}"`)).join('')}</div><div id="peek-body">${peekBody()}</div></div>`); }
 addEventListener('action', () => { const e = $('#peek-live'); if (!e || !$('#sheet').open || !S.live) return; e.innerHTML = liveLine(S.live); if (S.live.g.phase === 'sold') $('#peek-body').innerHTML = peekBody(); });
 views.squad = {
   html() {

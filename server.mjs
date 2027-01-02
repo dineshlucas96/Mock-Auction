@@ -29,7 +29,7 @@ export class Room {
   }
   view(me) {
     return { code: this.code, mode: this.mode, pub: this.pub, fast: this.fast, phase: this.step, idle: this.idle, me: me.id, stars: me.stars, ms: this.startAt ? Math.max(0, this.startAt - Date.now()) : null, deals: this.deals, offers: this.offers.filter(o => o.a === me.team || o.b === me.team),
-      seats: this.seats.map(s => ({ id: s.id, name: s.name, team: s.team, host: s.host, on: s.streams.size > 0, kept: !!this.keeps[s.team], done: !!s.done })) };
+      seats: this.seats.map(s => ({ id: s.id, name: s.name, team: s.team, host: s.host, on: s.streams.size > 0, kept: !!this.keeps[s.team], done: !!s.done, bot: !!(s.gone || s.auto) })) };
   }
   to(seat, type, data) { const text = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; seat.streams.forEach(r => { if (!r.writableEnded) r.write(text); }); }
   all(type, data) { this.seats.forEach(s => this.to(s, type, data)); }
@@ -156,4 +156,6 @@ export const server = http.createServer((req, res) => {
     fs.readFile(file, (e, buf) => { if (e) return lost(); res.writeHead(200, { ...head, 'Content-Type': TYPES[ext] || 'application/octet-stream' }); res.end(req.method === 'HEAD' ? undefined : buf); });
   });
 });
+// A host's proxy keeps connections open for over a minute. Node would close them after 5 seconds, and the visitor then sees "bad gateway".
+server.keepAliveTimeout = 120000; server.headersTimeout = 125000;
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) server.listen(PORT, () => console.log(`ஏலம் வீடு is running at http://localhost:${PORT}`));
